@@ -1,0 +1,787 @@
+class_name GameUI
+extends CanvasLayer
+## 账本 / 结算卡 / 选择框 / HUD / Toast — Control + Theme（规范 §2.2、§5）。
+## 世界仍在 main.gd 的 _draw()；这里只读 main 的状态，不反写玩法。
+
+const W := 1280.0
+const H := 720.0
+
+var main: Node
+var theme: Theme
+var ui_scale := 1.0
+var compact := false
+var last_s := 0.0
+
+var root: Control
+var hud: VBoxContainer
+var hud_money: Label
+var hud_day: Label
+var hud_stock: Label
+
+var ledger: PanelContainer
+var ledger_vbox: VBoxContainer
+var header_name: Label
+var header_day: Label
+var event_box: HBoxContainer
+var event_accent: ColorRect
+var event_name: Label
+var event_note: Label
+
+var prep_box: VBoxContainer
+var item_costs: Array = []
+var field_rows: Array = []
+var goal_label: Label
+var goal_count: Label
+var goal_bar: ProgressBar
+var bonus_panel: PanelContainer
+var bonus_label: Label
+var rent_label: Label
+var rent_gap: Label
+var rent_bar: ProgressBar
+var open_button: Button
+var footer_hint: Label
+
+var service_box: VBoxContainer
+var svc_income: Label
+var svc_cost: Label
+var svc_gross: Label
+var stock_tiles: Array = []
+var stock_can: Label
+var log_rows: Array = []
+var svc_today: Label
+var svc_rep: Label
+var svc_bar: ProgressBar
+var svc_rent: Label
+var svc_bonus: Label
+var key_row: HBoxContainer
+
+var toast_panel: PanelContainer
+var toast_label: Label
+var toast_tween: Tween
+
+var settle: Control
+var settle_title: Label
+var settle_gross: Label
+var settle_rows: Array = []
+var settle_logs: Array = []
+var settle_hint: Label
+var stamp: PanelContainer
+
+var choice_layer: Control
+var choice_chip: Label
+var choice_body: Label
+var choice_buttons: Array = []
+
+var portrait: Control
+var name_layer: PanelContainer
+var name_edit: LineEdit
+
+var tile_style: StyleBoxFlat
+var tile_style_low: StyleBoxFlat
+var stamp_style: StyleBoxFlat
+var card_style: StyleBoxFlat
+
+func build(owner_node: Node) -> void:
+	main = owner_node
+	layer = 10
+	var body := _load_font("res://assets/fonts/NotoSansSC-Subset.ttf", true)
+	var pixel := _load_font("res://assets/fonts/FusionPixel12.woff2", false)
+	theme = ZaodianTheme.build(body, pixel)
+	tile_style = _flat(Palette.PAPER_ALT, 8)
+	tile_style_low = _flat(Palette.PAPER_ALT.darkened(0.06), 8)
+	stamp_style = StyleBoxFlat.new()
+	stamp_style.bg_color = Color.TRANSPARENT
+	stamp_style.set_border_width_all(3)
+	stamp_style.border_color = Palette.SEAL_DEEP
+	card_style = StyleBoxFlat.new()
+	card_style.bg_color = Palette.PAPER
+	card_style.set_border_width_all(2)
+	card_style.border_color = Palette.INK_30
+	card_style.set_corner_radius_all(2)
+
+	_build_root()
+	_build_hud()
+	_build_ledger()
+	_build_toast()
+	_build_settle()
+	_build_choice()
+	_build_name()
+	_build_portrait()
+	_sync_scale(true)
+
+func _process(_delta: float) -> void:
+	_sync_scale(false)
+
+func _flat(bg: Color, pad: int) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.set_corner_radius_all(2)
+	s.set_content_margin_all(pad)
+	return s
+
+func _load_font(path: String, smooth: bool) -> Font:
+	if ResourceLoader.exists(path):
+		var res = load(path)
+		if res is FontFile:
+			var f: FontFile = res.duplicate()
+			if smooth:
+				f.antialiasing = TextServer.FONT_ANTIALIASING_GRAY
+				f.hinting = TextServer.HINTING_LIGHT
+			else:
+				f.antialiasing = TextServer.FONT_ANTIALIASING_NONE
+				f.hinting = TextServer.HINTING_NONE
+				f.subpixel_positioning = TextServer.SUBPIXEL_POSITIONING_DISABLED
+				f.multichannel_signed_distance_field = false
+			return f
+	var sf := SystemFont.new()
+	sf.font_names = PackedStringArray(["PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC"])
+	return sf
+
+# ---- Tree --------------------------------------------------------------------------------
+
+func _build_root() -> void:
+	root = Control.new()
+	root.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	root.position = Vector2.ZERO
+	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.theme = theme
+	add_child(root)
+
+func _label(s: String, variation: StringName) -> Label:
+	var l := Label.new()
+	l.text = s
+	l.theme_type_variation = variation
+	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return l
+
+func _button(s: String, variation: StringName, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = s
+	b.theme_type_variation = variation
+	b.focus_mode = Control.FOCUS_NONE
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.pressed.connect(cb)
+	return b
+
+func _spacer() -> Control:
+	var c := Control.new()
+	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return c
+
+func _build_hud() -> void:
+	hud = VBoxContainer.new()
+	hud.position = Vector2(32, 28)
+	hud.add_theme_constant_override("separation", 4)
+	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	root.add_child(hud)
+	hud_money = _label("", &"HudBig")
+	hud_day = _label("", &"HudSub")
+	hud_stock = _label("", &"HudSub")
+	hud.add_child(hud_money)
+	hud.add_child(hud_day)
+	hud.add_child(hud_stock)
+
+func _build_ledger() -> void:
+	ledger = PanelContainer.new()
+	ledger.theme_type_variation = &"Paper"
+	ledger.set_anchors_preset(Control.PRESET_RIGHT_WIDE)
+	ledger.offset_left = -440
+	ledger.offset_right = 0
+	ledger.mouse_filter = Control.MOUSE_FILTER_STOP
+	root.add_child(ledger)
+
+	var margin := MarginContainer.new()
+	margin.add_theme_constant_override("margin_left", 24)
+	margin.add_theme_constant_override("margin_right", 24)
+	margin.add_theme_constant_override("margin_top", 16)
+	margin.add_theme_constant_override("margin_bottom", 12)
+	ledger.add_child(margin)
+
+	ledger_vbox = VBoxContainer.new()
+	ledger_vbox.add_theme_constant_override("separation", 10)
+	margin.add_child(ledger_vbox)
+
+	var header := HBoxContainer.new()
+	header_name = _label("", &"Title")
+	header_name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	header_day = _label("", &"Sub")
+	header.add_child(header_name)
+	header.add_child(header_day)
+	ledger_vbox.add_child(header)
+
+	ledger_vbox.add_child(HSeparator.new())
+
+	event_box = HBoxContainer.new()
+	event_box.add_theme_constant_override("separation", 8)
+	event_accent = ColorRect.new()
+	event_accent.custom_minimum_size = Vector2(4, 40)
+	event_accent.color = Color.TRANSPARENT
+	event_box.add_child(event_accent)
+	var ev_v := VBoxContainer.new()
+	ev_v.add_theme_constant_override("separation", 2)
+	event_name = _label("", &"BodyStrong")
+	event_note = _label("", &"Sub")
+	event_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	ev_v.add_child(event_name)
+	ev_v.add_child(event_note)
+	event_box.add_child(ev_v)
+	ledger_vbox.add_child(event_box)
+
+	prep_box = VBoxContainer.new()
+	prep_box.add_theme_constant_override("separation", 4)
+	ledger_vbox.add_child(prep_box)
+
+	var names := ["蛋肠", "肉肠", "蛋肉肠"]
+	for i in range(3):
+		var row := HBoxContainer.new()
+		var nm := _label(names[i], &"Item")
+		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var cost := _label("", &"Sub")
+		cost.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(nm)
+		row.add_child(cost)
+		prep_box.add_child(row)
+		item_costs.append(cost)
+
+	for i in range(5):
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 8)
+		var accent := ColorRect.new()
+		accent.custom_minimum_size = Vector2(2, 28)
+		accent.color = Color.TRANSPARENT
+		row.add_child(accent)
+		var lab := _label("", &"Sub")
+		lab.custom_minimum_size.x = 48
+		row.add_child(lab)
+		row.add_child(_spacer())
+		var val := _label("", &"BodyStrong")
+		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		val.custom_minimum_size.x = 150
+		row.add_child(val)
+		var idx := i
+		var minus := _button("−", &"Secondary", func(): main._adjust_field(idx, -1))
+		minus.custom_minimum_size = Vector2(44, 34)
+		var plus := _button("+", &"Secondary", func(): main._adjust_field(idx, 1))
+		plus.custom_minimum_size = Vector2(44, 34)
+		row.add_child(minus)
+		row.add_child(plus)
+		prep_box.add_child(row)
+		field_rows.append({"accent": accent, "label": lab, "value": val})
+
+	var goal_row := HBoxContainer.new()
+	goal_label = _label("", &"Body")
+	goal_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	goal_count = _label("", &"BodyStrong")
+	goal_row.add_child(goal_label)
+	goal_row.add_child(goal_count)
+	prep_box.add_child(goal_row)
+	goal_bar = ProgressBar.new()
+	goal_bar.custom_minimum_size.y = 6
+	goal_bar.max_value = 100.0
+	goal_bar.show_percentage = false
+	prep_box.add_child(goal_bar)
+
+	bonus_panel = PanelContainer.new()
+	bonus_panel.theme_type_variation = &"Ticket"
+	bonus_label = _label("", &"Body")
+	bonus_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	bonus_panel.add_child(bonus_label)
+	prep_box.add_child(bonus_panel)
+
+	var rent_row := HBoxContainer.new()
+	rent_label = _label("", &"Sub")
+	rent_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	rent_gap = _label("", &"BodyStrong")
+	rent_row.add_child(rent_label)
+	rent_row.add_child(rent_gap)
+	prep_box.add_child(rent_row)
+	rent_bar = ProgressBar.new()
+	rent_bar.custom_minimum_size.y = 6
+	rent_bar.max_value = 100.0
+	rent_bar.show_percentage = false
+	prep_box.add_child(rent_bar)
+
+	open_button = _button("开门（空格）", &"Primary", func(): main._open_shop())
+	open_button.custom_minimum_size.y = 48
+	prep_box.add_child(open_button)
+
+	footer_hint = _label("↑↓ 选行 · ←→ 调整 · 空格 开门", &"Micro")
+	footer_hint.visible = false
+
+	_build_service()
+
+func _build_service() -> void:
+	service_box = VBoxContainer.new()
+	service_box.add_theme_constant_override("separation", 10)
+	ledger_vbox.add_child(service_box)
+
+	var sum := HBoxContainer.new()
+	svc_income = _label("", &"Body")
+	svc_income.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	svc_cost = _label("", &"Body")
+	svc_cost.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	sum.add_child(svc_income)
+	sum.add_child(svc_cost)
+	service_box.add_child(sum)
+
+	svc_gross = _label("", &"MoneyBig")
+	service_box.add_child(svc_gross)
+
+	var stock_row := HBoxContainer.new()
+	stock_row.add_theme_constant_override("separation", 8)
+	var stock_names := ["蛋", "肉", "蛋肉"]
+	for i in range(3):
+		var tile := PanelContainer.new()
+		tile.custom_minimum_size = Vector2(110, 76)
+		tile.add_theme_stylebox_override("panel", tile_style)
+		var tv := VBoxContainer.new()
+		tv.add_theme_constant_override("separation", 0)
+		var tn := _label(stock_names[i], &"Sub")
+		var tc := _label("0", &"Item")
+		tv.add_child(tn)
+		tv.add_child(tc)
+		tile.add_child(tv)
+		stock_row.add_child(tile)
+		stock_tiles.append({"tile": tile, "count": tc})
+	service_box.add_child(stock_row)
+	stock_can = _label("", &"Sub")
+	service_box.add_child(stock_can)
+
+	for i in range(6):
+		var row := HBoxContainer.new()
+		var who := _label("", &"BodyStrong")
+		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var what := _label("", &"Sub")
+		what.custom_minimum_size.x = 76
+		var amt := _label("", &"Body")
+		amt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		amt.custom_minimum_size.x = 96
+		row.add_child(who)
+		row.add_child(what)
+		row.add_child(amt)
+		service_box.add_child(row)
+		log_rows.append({"row": row, "who": who, "what": what, "amt": amt})
+
+	var prog_row := HBoxContainer.new()
+	svc_today = _label("", &"BodyStrong")
+	svc_today.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	svc_rep = _label("", &"Sub")
+	prog_row.add_child(svc_today)
+	prog_row.add_child(svc_rep)
+	service_box.add_child(prog_row)
+	svc_bar = ProgressBar.new()
+	svc_bar.custom_minimum_size.y = 8
+	svc_bar.max_value = 100.0
+	svc_bar.show_percentage = false
+	service_box.add_child(svc_bar)
+
+	svc_rent = _label("", &"Sub")
+	service_box.add_child(svc_rent)
+	svc_bonus = _label("", &"Micro")
+	svc_bonus.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	service_box.add_child(svc_bonus)
+
+	key_row = HBoxContainer.new()
+	key_row.add_theme_constant_override("separation", 8)
+	var keys := [["1 蛋肠", "egg"], ["2 肉肠", "meat"], ["3 蛋肉肠", "mixed"]]
+	for k in keys:
+		var b := _button(k[0], &"KeyCap", func(): main._serve(k[1]))
+		b.custom_minimum_size = Vector2(108, 44)
+		key_row.add_child(b)
+	service_box.add_child(key_row)
+
+func _build_toast() -> void:
+	toast_panel = PanelContainer.new()
+	toast_panel.theme_type_variation = &"Toast"
+	toast_panel.set_anchors_preset(Control.PRESET_CENTER_TOP)
+	toast_panel.offset_left = -260
+	toast_panel.offset_right = 260
+	toast_panel.offset_top = 96
+	toast_panel.offset_bottom = 140
+	toast_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	toast_panel.visible = false
+	toast_label = _label("", &"Body")
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	toast_label.add_theme_color_override("font_color", Palette.CREAM)
+	toast_panel.add_child(toast_label)
+	root.add_child(toast_panel)
+
+func _build_settle() -> void:
+	settle = Control.new()
+	settle.set_anchors_preset(Control.PRESET_FULL_RECT)
+	settle.mouse_filter = Control.MOUSE_FILTER_STOP
+	settle.visible = false
+	root.add_child(settle)
+	var scrim := ColorRect.new()
+	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scrim.color = Palette.SCRIM
+	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	settle.add_child(scrim)
+
+	var card := PanelContainer.new()
+	card.theme_type_variation = &"Card"
+	card.set_anchors_preset(Control.PRESET_CENTER)
+	card.custom_minimum_size = Vector2(760, 580)
+	card.offset_left = -380
+	card.offset_right = 380
+	card.offset_top = -290
+	card.offset_bottom = 290
+	settle.add_child(card)
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 36)
+	card.add_child(margin)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	margin.add_child(v)
+
+	var head := HBoxContainer.new()
+	settle_title = _label("", &"Title")
+	settle_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(settle_title)
+	stamp = PanelContainer.new()
+	stamp.add_theme_stylebox_override("panel", stamp_style)
+	stamp.custom_minimum_size = Vector2(72, 44)
+	stamp.rotation = deg_to_rad(-4.0)
+	var stamp_label := _label("对账", &"Pixel")
+	stamp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	stamp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	stamp_label.add_theme_color_override("font_color", Palette.SEAL_DEEP)
+	stamp.add_child(stamp_label)
+	head.add_child(stamp)
+	v.add_child(head)
+
+	settle_gross = _label("", &"MoneyBig")
+	v.add_child(settle_gross)
+
+	for i in range(7):
+		var row := HBoxContainer.new()
+		var lab := _label("", &"Sub")
+		lab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		var val := _label("", &"Body")
+		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		row.add_child(lab)
+		row.add_child(val)
+		v.add_child(row)
+		settle_rows.append({"label": lab, "value": val})
+
+	v.add_child(HSeparator.new())
+	for i in range(3):
+		var l := _label("", &"Sub")
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		v.add_child(l)
+		settle_logs.append(l)
+	settle_hint = _label("", &"Body")
+	settle_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	settle_hint.add_theme_color_override("font_color", Palette.SEAL_TEXT)
+	v.add_child(settle_hint)
+
+func _build_choice() -> void:
+	choice_layer = Control.new()
+	choice_layer.set_anchors_preset(Control.PRESET_FULL_RECT)
+	choice_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	choice_layer.visible = false
+	root.add_child(choice_layer)
+	var scrim := ColorRect.new()
+	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scrim.color = Palette.SCRIM
+	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	choice_layer.add_child(scrim)
+
+	var card := PanelContainer.new()
+	card.theme_type_variation = &"Card"
+	card.set_anchors_preset(Control.PRESET_CENTER)
+	card.custom_minimum_size = Vector2(720, 300)
+	card.offset_left = -360
+	card.offset_right = 360
+	card.offset_top = -80
+	card.offset_bottom = 220
+	choice_layer.add_child(card)
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 28)
+	card.add_child(margin)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 16)
+	margin.add_child(v)
+
+	var chip_row := HBoxContainer.new()
+	var chip := PanelContainer.new()
+	chip.theme_type_variation = &"Chip"
+	choice_chip = _label("", &"BodyStrong")
+	chip.add_child(choice_chip)
+	chip_row.add_child(chip)
+	chip_row.add_child(_spacer())
+	v.add_child(chip_row)
+
+	choice_body = _label("", &"Body")
+	choice_body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(choice_body)
+
+	for i in range(3):
+		var idx := i
+		var b := _button("", &"Primary" if i == 0 else &"Secondary", func(): main._choose(idx))
+		b.custom_minimum_size.y = 56
+		b.visible = false
+		v.add_child(b)
+		choice_buttons.append(b)
+
+func _build_name() -> void:
+	name_layer = PanelContainer.new()
+	name_layer.theme_type_variation = &"Card"
+	name_layer.set_anchors_preset(Control.PRESET_CENTER)
+	name_layer.custom_minimum_size = Vector2(560, 220)
+	name_layer.offset_left = -280
+	name_layer.offset_right = 280
+	name_layer.offset_top = -110
+	name_layer.offset_bottom = 110
+	name_layer.visible = false
+	root.add_child(name_layer)
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 28)
+	name_layer.add_child(margin)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 12)
+	margin.add_child(v)
+	v.add_child(_label("给你的摊子起个名字", &"Title"))
+	name_edit = LineEdit.new()
+	name_edit.custom_minimum_size.y = 56
+	name_edit.add_theme_font_override("font", theme.default_font)
+	name_edit.add_theme_font_size_override("font_size", 28)
+	name_edit.add_theme_color_override("font_color", Palette.INK)
+	name_edit.text_submitted.connect(func(t: String) -> void:
+		main._on_name_submitted(t)
+		refresh())
+	v.add_child(name_edit)
+	v.add_child(_label("回车确认 · 留空就叫「早点」", &"Sub"))
+
+func _build_portrait() -> void:
+	portrait = Control.new()
+	portrait.set_anchors_preset(Control.PRESET_FULL_RECT)
+	portrait.mouse_filter = Control.MOUSE_FILTER_STOP
+	portrait.visible = false
+	root.add_child(portrait)
+	var bg := ColorRect.new()
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.color = Color(0.04, 0.07, 0.11, 0.92)
+	portrait.add_child(bg)
+	var l := _label("请横屏", &"Title")
+	l.set_anchors_preset(Control.PRESET_CENTER)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	l.offset_left = -120
+	l.offset_right = 120
+	l.offset_top = -30
+	l.offset_bottom = 30
+	l.add_theme_color_override("font_color", Palette.CREAM)
+	portrait.add_child(l)
+
+# ---- Scale (方案 A：UI 层反向缩放) --------------------------------------------------------
+
+func _sync_scale(force: bool) -> void:
+	var win := get_window().size
+	if win.x <= 0 or win.y <= 0:
+		return
+	var s := minf(win.x / W, win.y / H)
+	var ui := clampf(s, 1.0, 2.0)
+	var comp := win.y < 480.0
+	if not force and is_equal_approx(ui, ui_scale) and comp == compact and is_equal_approx(s, last_s):
+		return
+	ui_scale = ui
+	compact = comp
+	last_s = s
+	transform = Transform2D.IDENTITY.scaled(Vector2.ONE / maxf(s, 0.01))
+	root.size = Vector2(win)
+	ZaodianTheme.apply_scale(theme, ui)
+	var panel := (340.0 if comp else 440.0) * ui
+	ledger.offset_left = -panel
+	ledger.offset_right = 0
+	footer_hint.visible = not comp
+	key_row.visible = not comp
+	ledger_vbox.add_theme_constant_override("separation", 8 if comp else 12)
+
+# ---- Refresh (只读状态) ------------------------------------------------------------------
+
+func refresh() -> void:
+	if main == null:
+		return
+	var phase: int = int(main.phase)
+	var win := get_window().size
+	var is_portrait := win.x < win.y
+	portrait.visible = is_portrait
+	var show_ledger: bool = phase == main.Phase.PREP or phase == main.Phase.SERVICE
+	ledger.visible = show_ledger
+	hud.visible = show_ledger
+	settle.visible = phase == main.Phase.SETTLE
+	name_layer.visible = phase == main.Phase.NAME
+	var has_choice: bool = not main.choice.is_empty()
+	choice_layer.visible = has_choice
+	if show_ledger:
+		var sb = ledger.get_theme_stylebox("panel")
+		print("RUNTIME ledger sb=", sb, " bg=", (sb.bg_color if sb is StyleBoxFlat else "na"), " settle=", settle.visible, " choice=", choice_layer.visible, " portrait=", portrait.visible, " toast=", toast_panel.visible)
+		_refresh_hud()
+		prep_box.visible = phase == main.Phase.PREP
+		service_box.visible = phase == main.Phase.SERVICE
+		if phase == main.Phase.PREP:
+			_refresh_prep()
+		else:
+			_refresh_service()
+	if phase == main.Phase.SETTLE:
+		_refresh_settle()
+	if has_choice:
+		_refresh_choice()
+	if phase == main.Phase.NAME and not name_edit.has_focus():
+		name_edit.grab_focus()
+
+func _refresh_hud() -> void:
+	hud_money.text = "手头 %s" % main._yuan(main.money)
+	hud_day.text = "第 %d 天 · %s" % [main.day, main.morning_event.get("name", "晴")]
+	hud_stock.text = "在库 蛋%d · 肉%d" % [main.stock_egg, main.stock_meat]
+
+func _refresh_prep() -> void:
+	header_name.text = String(main.shop_name)
+	header_day.text = "第 %d 天" % main.day
+	var ev: Dictionary = main.morning_event
+	event_name.text = "%s · %s" % [ev.get("name", ""), ev.get("note", "")]
+	var risky := float(ev.get("cust", 1.0)) < 1.0 or float(ev.get("cost", 1.0)) > 1.0
+	event_accent.color = Palette.BAD if risky else Color.TRANSPARENT
+	var costs: Array = [
+		"成本 %s · 1蛋 · 赚 %s" % [main._yuan(main._unit_cost("egg")), main._yuan(main.egg_price - main._unit_cost("egg"))],
+		"成本 %s · 1肉 · 赚 %s" % [main._yuan(main._unit_cost("meat")), main._yuan(main.meat_price - main._unit_cost("meat"))],
+		"成本 %s · 1蛋+1肉 · 赚 %s" % [main._yuan(main._mixed_unit_cost()), main._yuan(main.mixed_price - main._mixed_unit_cost())],
+	]
+	for i in range(3):
+		item_costs[i].text = costs[i]
+	var fs: Array = main._fields()
+	for i in range(mini(fs.size(), field_rows.size())):
+		var f: Dictionary = fs[i]
+		var k: String = f["key"]
+		var row: Dictionary = field_rows[i]
+		row["label"].text = String(f["label"])
+		if k.ends_with("price"):
+			row["value"].text = main._yuan(int(main.get(k)))
+		else:
+			var unit: int = main._unit_cost("egg") if k == "stock_egg" else main._unit_cost("meat")
+			row["value"].text = "%d 份 · %s" % [int(main.get(k)), main._yuan(int(main.get(k)) * unit)]
+		var sel := i == int(main.prep_field)
+		row["accent"].color = Palette.SEAL if sel else Color.TRANSPARENT
+		row["label"].add_theme_color_override("font_color", Palette.SEAL_TEXT if sel else Palette.INK_SOFT)
+	goal_label.text = "卖出 %d 份肠粉" % int(main.target)
+	goal_count.text = "%d/%d" % [int(main.sold), int(main.target)]
+	goal_bar.value = 100.0 * float(main.sold) / float(maxi(1, int(main.target)))
+	bonus_label.text = "附加目标：%s → %s" % [main.bonus.get("text", ""), main.bonus.get("reward", "")]
+	var rent: int = main._b_fen("rent", 70.0)
+	var gap: int = maxi(0, rent - int(main.money))
+	rent_label.text = "房租 第 %d 天 %s" % [int(main.balance.get("days", 3)), main._yuan(rent)]
+	rent_gap.text = ("还差 %s" % main._yuan(gap)) if gap > 0 else "够了"
+	rent_gap.add_theme_color_override("font_color", Palette.BAD if gap > 0 else Palette.GOOD)
+	rent_bar.value = 100.0 * minf(1.0, float(main.money) / float(maxi(1, rent)))
+	footer_hint.visible = not compact
+	open_button.disabled = int(main.money) < int(main._prep_cost())
+
+func _refresh_service() -> void:
+	svc_income.text = "收入 +%s" % main._yuan(main.income)
+	svc_cost.text = "成本 −%s" % main._yuan(main.cost)
+	svc_gross.text = "毛利 %s" % main._signed(int(main.income) - int(main.cost))
+	svc_gross.add_theme_color_override("font_color", Palette.GOOD if int(main.income) - int(main.cost) >= 0 else Palette.BAD)
+	var counts: Array = [int(main.stock_egg), int(main.stock_meat), mini(int(main.stock_egg), int(main.stock_meat))]
+	for i in range(3):
+		var tile: Dictionary = stock_tiles[i]
+		tile["count"].text = str(counts[i])
+		tile["count"].add_theme_color_override("font_color", Palette.BAD if counts[i] <= 2 else Palette.INK)
+		tile["tile"].add_theme_stylebox_override("panel", tile_style_low if counts[i] <= 2 else tile_style)
+	stock_can.text = "还能做 %d 单" % counts[2]
+	var lines: Array = main.day_lines
+	var start := maxi(0, lines.size() - log_rows.size())
+	for i in range(log_rows.size()):
+		var row: Dictionary = log_rows[i]
+		var idx := start + i
+		if idx < lines.size():
+			var L: Dictionary = lines[idx]
+			var parts := String(L["text"]).split("：", true, 1)
+			row["who"].text = parts[0]
+			row["what"].text = parts[1] if parts.size() > 1 else ""
+			var amt := int(L["amt"])
+			row["amt"].text = "—" if amt == 0 else main._signed(amt)
+			row["amt"].add_theme_color_override("font_color", Palette.GOOD if amt > 0 else (Palette.BAD if amt < 0 else Palette.INK_SOFT))
+			row["row"].visible = true
+		else:
+			row["row"].visible = false
+	svc_today.text = "今日 %d/%d · 蛋%d 肉%d 蛋肉%d" % [int(main.sold), int(main.target), int(main.sold_egg), int(main.sold_meat), int(main.sold_mixed)]
+	svc_rep.text = "口碑 %.1f" % float(main.rep)
+	svc_bar.value = 100.0 * float(main.sold) / float(maxi(1, int(main.target)))
+	var rent: int = maxi(0, main._b_fen("rent", 70.0) - int(main.rent_cut))
+	var days := int(main.balance.get("days", 3))
+	var left := days - int(main.day)
+	svc_rent.text = ("房租 第%d天 %s（还有%d天）" % [days, main._yuan(rent), left]) if left > 0 else ("今天交房租 %s" % main._yuan(rent))
+	if not main.bonus.is_empty():
+		svc_bonus.text = "附加目标：%s" % main.bonus.get("text", "")
+		svc_bonus.visible = true
+	else:
+		svc_bonus.visible = false
+
+func _refresh_settle() -> void:
+	settle_title.text = "第 %d 天 · 「%s」收摊" % [int(main.day), main.shop_name]
+	settle_gross.text = "今日毛利 %s" % main._signed(int(main.income) - int(main.cost))
+	settle_gross.add_theme_color_override("font_color", Palette.GOOD if int(main.income) - int(main.cost) >= 0 else Palette.BAD)
+	var rows: Array = [
+		["收入", "+" + main._yuan(main.income), Palette.GOOD],
+		["成本", "−" + main._yuan(main.cost), Palette.BAD],
+		["剩货", ("%d 份 · 白花 %s" % [int(main.leftover), main._yuan(main.leftover_cost)]) if int(main.leftover) > 0 else "0 份", Palette.BAD if int(main.leftover) > 0 else Palette.INK_SOFT],
+		["卖出", "蛋%d · 肉%d · 蛋肉%d" % [int(main.sold_egg), int(main.sold_meat), int(main.sold_mixed)], Palette.INK_SOFT],
+		["附加目标", ("达成 · %s" % main.bonus.get("reward", "")) if bool(main.bonus_done) else ("未达成 · %s" % main.bonus.get("text", "")), Palette.GOOD if bool(main.bonus_done) else Palette.INK_SOFT],
+		["手上", main._yuan(main.money), Palette.INK],
+		["", "", Palette.INK_SOFT],
+	]
+	var ev_amt := int(main.morning_event.get("bonus", 0)) - int(main.morning_event.get("fee", 0))
+	if ev_amt != 0:
+		rows[5][1] = "%s（账外 %s）" % [main._yuan(main.money), main._signed(ev_amt)]
+	for i in range(settle_rows.size()):
+		var row: Dictionary = settle_rows[i]
+		var data: Array = rows[i] if i < rows.size() else ["", "", Palette.INK_SOFT]
+		row["label"].text = data[0]
+		row["value"].text = data[1]
+		row["value"].add_theme_color_override("font_color", data[2])
+		row["label"].visible = data[0] != ""
+		row["value"].visible = data[0] != ""
+	var logs: Array = []
+	for l in main.story_log:
+		if String(l).begins_with("第%d天" % int(main.day)):
+			logs.append(l)
+	var start := maxi(0, logs.size() - settle_logs.size())
+	for i in range(settle_logs.size()):
+		var idx := start + i
+		if idx < logs.size():
+			settle_logs[i].text = logs[idx]
+			settle_logs[i].visible = true
+		else:
+			settle_logs[i].visible = false
+	settle_hint.text = "回车 → " + ("下一天" if int(main.day) < int(main.balance.get("days", 3)) else "交房租")
+	stamp.visible = true
+
+func _refresh_choice() -> void:
+	var kind := String(main.choice.get("kind", ""))
+	choice_chip.text = {"wang": "王阿姨", "li": "小李", "zhou": "工地老周"}.get(kind, "街坊")
+	choice_body.text = String(main.choice.get("text", ""))
+	var opts: Array = main.choice.get("options", [])
+	for i in range(choice_buttons.size()):
+		var b: Button = choice_buttons[i]
+		if i < opts.size():
+			b.text = "%d. %s" % [i + 1, opts[i]]
+			b.visible = true
+		else:
+			b.visible = false
+
+func show_toast(text: String) -> void:
+	toast_label.text = text
+	toast_panel.visible = true
+	toast_panel.modulate.a = 1.0
+	if toast_tween != null and toast_tween.is_valid():
+		toast_tween.kill()
+	toast_tween = create_tween()
+	toast_tween.tween_interval(1.6)
+	toast_tween.tween_property(toast_panel, "modulate:a", 0.0, 0.2)
+	toast_tween.tween_callback(func(): toast_panel.visible = false)

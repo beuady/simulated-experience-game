@@ -58,3 +58,28 @@
   model: "Claude Opus 5 (wrote the generator code)"
   date: 2026-12-14
   ships: true
+
+- path: assets/fonts/FusionPixel12.woff2
+  origin: licensed
+  source: {vendor: "TakWolf", product: "Fusion Pixel Font", url: "https://github.com/TakWolf/fusion-pixel-font"}
+  licence: {id: OFL-1.1}
+  date: 2026-12-14
+  ships: true
+- path: assets/fonts/FusionPixel12-OFL.txt
+  origin: licensed
+  source: {vendor: "TakWolf", product: "Fusion Pixel Font — licence text"}
+  licence: {id: OFL-1.1}
+  date: 2026-12-14
+  ships: true
+- path: assets/fonts/NotoSansSC-Subset.ttf
+  origin: licensed
+  source: {vendor: "Google / Adobe", product: "Noto Sans SC (subset)", url: "https://github.com/notofonts/noto-cjk"}
+  licence: {id: OFL-1.1}
+  date: 2026-12-14
+  ships: true
+- path: assets/fonts/NotoSansSC-OFL.txt
+  origin: licensed
+  source: {vendor: "Google / Adobe", product: "Noto Sans SC — licence text"}
+  licence: {id: OFL-1.1}
+  date: 2026-12-14
+  ships: true
