@@ -1,1 +1,2 @@
 iteration 1	开局给摊子起名：标题后进入命名屏，名字显示在招牌、开账本和结局里	errors: none	evidence/iteration-1-name.png; evidence/iteration-1-play.png; evidence/iteration-1-small.png
+iteration 2	账本文字改为按屏幕真实分辨率绘制，字号放大约一档，不再发糊	errors: none	evidence/iteration-2-play.png; evidence/iteration-2-small.png

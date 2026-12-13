@@ -71,12 +71,14 @@ const ctx = canvas.getContext('2d');
 function fit() {
   const k = Math.min(innerWidth / W, innerHeight / H);
   const s = PIXEL ? Math.max(1, Math.floor(k)) : k;
-  const r = PIXEL ? 1 : s * (devicePixelRatio || 1);
+  // Draw at the screen's real resolution even for the pixel look: shapes stay blocky,
+  // but the ledger's text is rendered sharp instead of being upscaled and smeared.
+  const r = s * (devicePixelRatio || 1);
   canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
   canvas.style.width = Math.round(W * s) + 'px'; canvas.style.height = Math.round(H * s) + 'px';
   canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * s) / 2)) + 'px';
-  canvas.style.imageRendering = PIXEL ? 'pixelated' : 'auto';
-  ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = !PIXEL;
+  canvas.style.imageRendering = 'auto';
+  ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = true;
 }
 addEventListener('resize', fit); fit();
 function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
@@ -586,7 +588,7 @@ function paperPanel() {
 }
 function drawLedgerPrep() {
   paperPanel();
-  text(state.shopName, 432, 18, 13, C.ink, 'left');
+  text(state.shopName, 432, 18, 14, C.ink, 'left');
   text(`第 ${state.day} 天`, 626, 18, 9, C.inkSoft, 'right');
   text(state.weather === 'rain' ? '雨：人少，菜价涨' : '晴：街上人正常',
        432, 38, 9, state.weather === 'rain' ? C.bad : C.inkSoft, 'left');
@@ -611,12 +613,12 @@ function drawLedgerPrep() {
 }
 function drawLedgerDay() {
   paperPanel();
-  text('账 本', 432, 18, 13, C.ink, 'left');
+  text('账 本', 432, 18, 14, C.ink, 'left');
   text(`第 ${state.day} 天`, 626, 18, 9, C.inkSoft, 'right');
   let y = 40;
   const row = (label, val, col) => {
-    text(label, 430, y, 10, C.inkSoft, 'left');
-    text(val, 626, y, 10, col, 'right'); y += 15;
+    text(label, 430, y, 11, C.inkSoft, 'left');
+    text(val, 626, y, 11, col, 'right'); y += 16;
   };
   row('收入', '+' + yuan(state.income), C.good);
   row('成本', '−' + yuan(state.cost), C.bad);
@@ -626,12 +628,12 @@ function drawLedgerDay() {
   ctx.fillStyle = 'rgba(42,36,28,0.18)'; ctx.fillRect(430, y - 5, 184, 1); y += 8;
   const lines = state.dayLines.slice(-7);
   for (const L of lines) {
-    text(L.text, 430, y, 9, C.ink, 'left');
-    text(signed(L.amt), 626, y, 9, L.amt >= 0 ? C.good : C.bad, 'right');
+    text(L.text, 430, y, 10, C.ink, 'left');
+    text(signed(L.amt), 626, y, 10, L.amt >= 0 ? C.good : C.bad, 'right');
     if (L.amt > 0) { ctx.fillStyle = C.seal; ctx.fillRect(600, y - 1, 7, 2); }
-    y += 12;
+    y += 13;
   }
-  text(`今日 ${state.soldToday}/${state.target}`, 430, 302, 10, C.ink, 'left');
+  text(`今日 ${state.soldToday}/${state.target}`, 430, 302, 11, C.ink, 'left');
   text(`房租 第 ${tune.days} 天 ${yuan(Math.round(tune.rent * 100))}`, 430, 318, 10, C.inkSoft, 'left');
   if (state.protection > 0) text(`保护 ${state.protection}/2`, 626, 318, 9, C.seal, 'right');
 }
