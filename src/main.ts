@@ -7,136 +7,62 @@ import './config.js';
 // window.game and the play and figures scenes. Everything else is the game's own.
 
 // ---- Built to be checked ----------------------------------------------------------------
-const params = new URLSearchParams(location.search);
-const tune = new Proxy({}, { get: (_, k) => CONFIG[k].value });
-const STEP = 1 / 60;
-const W = 640, H = 360;         // logical size; a pixel look lowers it and sets PIXEL
-const PIXEL = true;
-const FONT = "'DejaVu Sans Mono','Menlo','Consolas',monospace";
+import { params, clock, seedFrom, install } from './hook';
+import { CONFIG, tune } from './config';
+import { C, canvas, ctx, W, H, clear, text, wrapText, btn, keyBtn } from './screen';
+import { startAudio, toggleMuted, toneTick, toneOpen, toneSale, toneGoal, toneBad, toneWarm } from './audio';
+import { yuan, signed, itemName, unitCostFen, prepCostFen, priceMultiplier, repMultiplier, forecastCount } from './game/rules';
+import type { GameState, Customer, ChoiceOption, Order, Loose } from './game/types';
+
+const STEP = 1 / 60;            // simulation step in seconds
 const TITLE = '早点';
 const CONTROLS = ['Enter 开始', '↑↓ 选行  ←→ 调整', '1 蛋肠  2 肉肠（豆浆自动送）', 'P 暂停  M 静音'];
-const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 };
-const CHEAP = params.get('render') === 'cheap';
-let seed;
-function rng() {
+
+let seed: number;
+function rng(): number {
   seed = (seed + 0x6D2B79F5) | 0;
   let t = Math.imul(seed ^ (seed >>> 15), seed | 1);
   t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
-const events = [];
-const bootIssues = [];
-function note(type, data) {
+const events: Record<string, Loose>[] = [];
+const bootIssues: string[] = [];
+function note(type: string, data?: Record<string, Loose>): void {
   const t = state ? Math.round(state.t * 100) / 100 : 0;
   events.push(Object.assign({ t, type }, data || {}));
   if (events.length > 50) events.shift();
 }
-function guardMoney(where) {
+function guardMoney(where: string): void {
   if (!Number.isFinite(state.money) || !Number.isFinite(state.income)) {
     note('nonfinite', { where, money: state.money, income: state.income });
   }
 }
 
-// ---- Palette: six o'clock light ----------------------------------------------------------
-const C = {
-  sky0: '#7fa8c9', sky1: '#f2c795', bldg: '#3a4a60', bldg2: '#2f3d50',
-  winOff: '#596c83', winOn: '#ffe0a2',
-  road: '#55616f', road2: '#6a7684',
-  cart: '#6a4a30', cart2: '#8a6540', cart3: '#4a3320',
-  wood: '#8a6a42', awning: '#c8402a', awning2: '#a83a2e',
-  paper: '#f2e8d5', paper2: '#e3d4b8', ink: '#2a241c', inkSoft: '#6f6249',
-  seal: '#c8402a', good: '#2f7a52', bad: '#a83a2e',
-  text: '#d6dfe9', dim: '#8b98a8', cream: '#fff8e8',
-  hud: '#1c2634', hudSoft: '#3f4d60',
-};
-
-// ---- Screen -----------------------------------------------------------------------------
-const canvas = document.getElementById('game');
-const ctx = canvas.getContext('2d');
-function fit() {
-  const k = Math.min(innerWidth / W, innerHeight / H);
-  const s = PIXEL ? Math.max(1, Math.floor(k)) : k;
-  // Draw at the screen's real resolution even for the pixel look: shapes stay blocky,
-  // but the ledger's text is rendered sharp instead of being upscaled and smeared.
-  const r = s * (devicePixelRatio || 1);
-  canvas.width = Math.round(W * r); canvas.height = Math.round(H * r);
-  canvas.style.width = Math.round(W * s) + 'px'; canvas.style.height = Math.round(H * s) + 'px';
-  canvas.style.marginTop = Math.max(0, Math.floor((innerHeight - H * s) / 2)) + 'px';
-  canvas.style.imageRendering = 'auto';
-  ctx.setTransform(r, 0, 0, r, 0, 0); ctx.imageSmoothingEnabled = true;
-}
-addEventListener('resize', fit); fit();
-function clear(c) { ctx.fillStyle = c; ctx.fillRect(0, 0, W, H); }
-function text(s, x, y, size, c, align = 'center') {
-  ctx.fillStyle = c; ctx.font = `${size}px ${FONT}`; ctx.textAlign = align;
-  ctx.textBaseline = 'middle'; ctx.fillText(s, x, y);
-}
-function wrapText(str, maxW, size) {
-  ctx.font = `${size}px ${FONT}`;
-  const out = []; let cur = '';
-  for (const ch of str) {
-    if (ch === '\n') { out.push(cur); cur = ''; continue; }
-    const test = cur + ch;
-    if (ctx.measureText(test).width > maxW && cur.length) { out.push(cur); cur = ch; }
-    else cur = test;
-  }
-  if (cur) out.push(cur);
-  return out;
-}
-const yuan = fen => '¥' + (fen / 100).toFixed(2);
-const signed = fen => (fen >= 0 ? '+' : '−') + yuan(Math.abs(fen));
-
 // ---- Input ------------------------------------------------------------------------------
-const down = new Set(), hit = new Set();
-const pressed = code => hit.has(code);
-addEventListener('keydown', e => {
+const down = new Set<string>(), hit = new Set<string>();
+const pressed = (code: string): boolean => hit.has(code);
+addEventListener('keydown', (e: KeyboardEvent) => {
   startAudio();
   if (e.code === 'Enter' && scene === 'play' && state.phase === 'name') { e.preventDefault(); confirmName(); return; }
   if (!e.repeat) { down.add(e.code); hit.add(e.code); }
   if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
 });
-addEventListener('keyup', e => down.delete(e.code));
+addEventListener('keyup', (e: KeyboardEvent) => down.delete(e.code));
 addEventListener('blur', () => down.clear());
-addEventListener('pointerdown', e => { startAudio(); });
+addEventListener('pointerdown', () => { startAudio(); });
 
-let clicks = [];
-canvas.addEventListener('pointerdown', e => {
+const clicks: { x: number; y: number }[] = [];
+canvas.addEventListener('pointerdown', (e: PointerEvent) => {
   const r = canvas.getBoundingClientRect();
   clicks.push({ x: (e.clientX - r.left) * W / r.width, y: (e.clientY - r.top) * H / r.height });
 });
 
-// ---- Audio ------------------------------------------------------------------------------
-let audio = null, muted = false;
-function startAudio() {
-  if (!audio) {
-    const ac = window.GAME_AUDIO || new (window.AudioContext || window.webkitAudioContext)();
-    const out = ac.createGain(); out.gain.value = muted ? 0 : tune.volume;
-    out.connect(ac.destination); audio = { ac, out };
-  }
-  if (audio.ac.state === 'suspended') audio.ac.resume();
-}
-function setMuted(m) { muted = m; if (audio) audio.out.gain.value = m ? 0 : tune.volume; }
-addEventListener('tune', () => setMuted(muted));
-function tone(freq, dur, type = 'square', vol = 0.2) {
-  if (!audio || muted) return;
-  const t = audio.ac.currentTime, o = audio.ac.createOscillator(), g = audio.ac.createGain();
-  o.type = type; o.frequency.value = freq;
-  g.gain.setValueAtTime(vol, t); g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-  o.connect(g).connect(audio.out); o.start(t); o.stop(t + dur);
-}
-const toneTick = () => tone(660, 0.04, 'square', 0.08);
-const toneOpen = () => { tone(523, 0.12, 'triangle', 0.16); setTimeout(() => tone(784, 0.2, 'triangle', 0.14), 110); };
-const toneSale = () => { tone(880, 0.05, 'square', 0.12); setTimeout(() => tone(1320, 0.07, 'square', 0.09), 55); };
-const toneGoal = () => { [660, 880, 1100].forEach((f, i) => setTimeout(() => tone(f, 0.16, 'triangle', 0.16), i * 110)); };
-const toneBad = () => tone(180, 0.18, 'sawtooth', 0.12);
-const toneWarm = () => { tone(440, 0.14, 'triangle', 0.14); setTimeout(() => tone(554, 0.22, 'triangle', 0.12), 130); };
-
 // ---- Naming: the player's own shop name -------------------------------------------------
-const nameLayer = document.getElementById('nameLayer');
-const nameInput = document.getElementById('shopNameInput');
+const nameLayer = document.getElementById('nameLayer') as HTMLElement;
+const nameInput = document.getElementById('shopNameInput') as HTMLInputElement;
 let shopName = '';
 let nameShown = false;
-function positionNameLayer() {
+function positionNameLayer(): void {
   const r = canvas.getBoundingClientRect();
   const s = Math.max(0.7, r.width / W);
   nameLayer.style.left = Math.round(r.left + (W / 2 - 180) * s) + 'px';
@@ -144,7 +70,7 @@ function positionNameLayer() {
   nameLayer.style.width = Math.round(360 * s) + 'px';
   nameLayer.style.fontSize = (10 * s) + 'px';
 }
-function syncNameLayer(show) {
+function syncNameLayer(show: boolean): void {
   if (show === nameShown) return;
   nameShown = show;
   nameLayer.style.display = show ? 'block' : 'none';
@@ -156,7 +82,7 @@ function syncNameLayer(show) {
     nameInput.focus();
   }
 }
-function confirmName() {
+function confirmName(): void {
   if (!state || state.phase !== 'name') return;
   const v = (nameInput.value || '').trim().slice(0, Math.round(tune.nameMax));
   shopName = v || '早点';
@@ -169,7 +95,8 @@ function confirmName() {
 addEventListener('resize', () => { if (nameShown) positionNameLayer(); });
 
 // ---- Game state -------------------------------------------------------------------------
-const FIELDS = [
+interface Field { key: 'eggPrice' | 'stockEgg' | 'meatPrice' | 'stockMeat' | 'stockSoy'; label: string; step: number; min: number; max: number; stock?: boolean; }
+const FIELDS: Field[] = [
   { key: 'eggPrice', label: '价格', step: 50, min: 100, max: 1000 },
   { key: 'stockEgg', label: '备货', step: 1, min: 0, max: 99, stock: true },
   { key: 'meatPrice', label: '价格', step: 50, min: 100, max: 1400 },
@@ -177,12 +104,12 @@ const FIELDS = [
   { key: 'stockSoy', label: '备货', step: 1, min: 0, max: 99, stock: true },
 ];
 const NAMES = ['老陈', '阿芳', '小周', '老赵', '大叔', '小吴', '阿强', '老孙', '娟姐'];
-const f2 = n => (n / 100).toFixed(2);
 
-let scene, state;
-function reset() {
-  seed = Number(params.get('seed')) || CONFIG.seed;
-  state = {
+let scene: string;
+let state: GameState;
+function reset(): void {
+  seed = seedFrom(CONFIG.seed as number);
+  state = ({
     t: 0, day: 1, phase: 'prep',
     money: Math.round(tune.startMoney * 100),
     eggPrice: Math.round(tune.eggPrice * 100),
@@ -203,12 +130,12 @@ function reset() {
     floats: [], flash: null,
     windowsLit: 0, prepField: 0,
     hint: '',
-  };
+  } as unknown as GameState);
   prepareDay();
   state.shopName = shopName || '早点';
   if (!shopName) state.phase = 'name';
 }
-function prepareDay() {
+function prepareDay(): void {
   state.phase = 'prep';
   state.income = 0; state.cost = 0; state.soldToday = 0; state.leftover = 0;
   state.dayLines = []; state.queue = []; state.arrivals = []; state.spawnT = 0;
@@ -218,32 +145,31 @@ function prepareDay() {
   state.target = Math.max(3, Math.round(tune.dailyGoal * (state.weather === 'rain' ? tune.rainDemand : 1)));
   state.hint = state.day === 1 ? '定价、备货，然后开门。一单里可能同时有蛋肠、肉肠和豆浆，都要出完。' : '';
 }
-const unitCost = (item, mul = state.costMul) =>
-  Math.round((item === 'egg' ? tune.eggCost : item === 'meat' ? tune.meatCost : tune.soyCost) * 100 * mul);
-const itemName = item => item === 'egg' ? '蛋肠' : item === 'meat' ? '肉肠' : '豆浆';
-function prepCost() {
-  return state.stockEgg * unitCost('egg') + state.stockMeat * unitCost('meat') + state.stockSoy * unitCost('soy');
+const unitCost = (item: string, mul: number = state.costMul): number =>
+  unitCostFen(item === 'egg' ? tune.eggCost : item === 'meat' ? tune.meatCost : tune.soyCost, mul);
+
+function prepCost(): number {
+  return prepCostFen(state.stockEgg, state.stockMeat, state.stockSoy, unitCost('egg'), unitCost('meat'), unitCost('soy'));
 }
-function priceMul() {
+function priceMul(): number {
   const eggRef = Math.max(1, Math.round(tune.eggPrice * 100));
   const meatRef = Math.max(1, Math.round(tune.meatPrice * 100));
-  const avg = ((state.eggPrice / eggRef) + (state.meatPrice / meatRef)) / 2;
-  return Math.max(0.5, Math.min(1.6, 1 + (1 - avg) * tune.priceElasticity));
+  return priceMultiplier(state.eggPrice, state.meatPrice, eggRef, meatRef, tune.priceElasticity);
 }
-function repMul() {
-  return Math.max(0.7, Math.min(1.3, 0.8 + state.rep * 0.08));
+function repMul(): number {
+  return repMultiplier(state.rep);
 }
-function forecastCustomers() {
-  return Math.max(3, Math.round(tune.customersBase * (state.weather === 'rain' ? tune.rainDemand : 1) * priceMul() * repMul()));
+function forecastCustomers(): number {
+  return forecastCount(tune.customersBase, state.weather === 'rain' ? tune.rainDemand : 1, priceMul(), repMul());
 }
-function addLine(t, amt) {
+function addLine(t: string, amt: number): void {
   state.dayLines.push({ text: t, amt });
 }
-function log(s) { state.log.push(s); }
-function flash(s) { state.flash = { text: s, t: 2.4 }; }
+function log(s: string): void { state.log.push(s); }
+function flash(s: string): void { state.flash = { text: s, t: 2.4 }; }
 
 // ---- Flow -------------------------------------------------------------------------------
-function adjustField(i, dir) {
+function adjustField(i: number, dir: number): void {
   const f = FIELDS[i]; if (!f) return;
   let v = state[f.key] + dir * f.step;
   const max = f.stock ? Math.round(tune.maxStock) : f.max;
@@ -256,24 +182,24 @@ function adjustField(i, dir) {
     toneTick();
   }
 }
-function openShop() {
+function openShop(): void {
   const cost = prepCost();
   if (cost > state.money) { flash('钱不够备货。'); return; }
   state.money -= cost; state.cost += cost;
   guardMoney('open');
-  note('open', { cost, money: state.money, price: state.rollPrice, day: state.day });
-  addLine(`备料 ${state.stockRoll} 份肠粉 / ${state.stockSoy} 份豆浆`, -cost);
+  note('open', { cost, money: state.money, price: (state as Loose).rollPrice, day: state.day });
+  addLine(`备料 ${(state as Loose).stockRoll} 份肠粉 / ${state.stockSoy} 份豆浆`, -cost);
   if (state.day === 2) { log('第2天：老陈今天没来。'); addLine('老陈今天没来', 0); }
   buildCustomers();
   state.phase = 'service';
   state.spawnT = 0.35;
   toneOpen();
 }
-function buildCustomers() {
+function buildCustomers(): void {
   const base = forecastCustomers();
-  const list = [];
+  const list: Partial<Customer>[] = [];
   for (let i = 0; i < base; i++) list.push({ kind: 'generic' });
-  const put = (i, kind) => { if (i < list.length) list[i] = { kind }; };
+  const put = (i: number, kind: string): void => { if (i < list.length) list[i] = { kind }; };
   if (state.day === 1) { put(2, 'wang'); }
   if (state.day === 2) { put(2, 'wang'); put(5, 'li'); }
   if (state.day === 3) {
@@ -282,7 +208,7 @@ function buildCustomers() {
     if (state.memoryGift) { list.push({ kind: 'extra' }, { kind: 'extra' }); }
   }
   for (const c of list) {
-    let order;
+    let order: Order;
     if (c.kind === 'wang') { c.name = '王阿姨'; order = { egg: 1, meat: 0, soy: 1 }; }
     else if (c.kind === 'li') { c.name = '小李'; order = { egg: 0, meat: 2, soy: 1 }; }
     else {
@@ -296,11 +222,12 @@ function buildCustomers() {
     c.order = order; c.served = { egg: 0, meat: 0, soy: 0 };
     c.x = 250; c.tx = 250; c.patience = tune.patience; c.maxPatience = tune.patience; c.state = 'wait';
   }
-  state.arrivals = list;
+  state.arrivals = list as Customer[];
 }
-function spawnNext() {
+function spawnNext(): void {
   if (!state.arrivals.length || state.queue.length >= 3) return;
   const c = state.arrivals.shift();
+  if (!c) return;
   if (c.kind === 'li' && state.creditGiven && !state.creditReturned && state.day === 3) {
     state.creditReturned = true;
     const amt = Math.round(tune.creditReturn * 100);
@@ -313,10 +240,10 @@ function spawnNext() {
   c.x = 232 + state.queue.length * 64; c.tx = 250 + state.queue.length * 64;
   state.queue.push(c);
 }
-function removeFront() {
+function removeFront(): void {
   state.queue.shift();
 }
-function serve(item) {
+function serve(item: string): void {
   if (state.phase !== 'service' || state.choice) return;
   if (item !== 'egg' && item !== 'meat') return;
   const c = state.queue[0];
@@ -385,22 +312,22 @@ function serve(item) {
   }
   removeFront();
 }
-function openChoice(t, options) {
+function openChoice(t: string, options: ChoiceOption[]): void {
   state.choice = { text: t, options, sel: 0 };
 }
-function choose(i) {
+function choose(i: number): void {
   const ch = state.choice; if (!ch) return;
   const opt = ch.options[i]; if (!opt) return;
   state.choice = null;
   opt.fn();
 }
-function endService() {
-  state.leftover = state.stockSoy + state.stockRoll;
+function endService(): void {
+  state.leftover = state.stockSoy + (state as Loose).stockRoll;
   if (state.leftover > 0) addLine(`剩货 ${state.leftover} 份`, 0);
   state.phase = 'settle';
   toneWarm();
 }
-function closeDay() {
+function closeDay(): void {
   if (state.day < tune.days) {
     state.day++;
     prepareDay();
@@ -416,7 +343,7 @@ function closeDay() {
     protectionStep(rent);
   }
 }
-function protectionStep(rent) {
+function protectionStep(rent: number): void {
   if (state.protection >= 2) { finish(); return; }
   state.protection++;
   const grant = rng() < tune.protectionChance;
@@ -444,7 +371,7 @@ function protectionStep(rent) {
     } }]
   );
 }
-function finish() {
+function finish(): void {
   const both = state.memoryGift;
   state.ending = state.rentPaid ? (both ? 'belong' : 'survive') : 'fold';
   state.phase = 'ending';
@@ -452,7 +379,7 @@ function finish() {
 }
 
 // ---- Drawing: the street ----------------------------------------------------------------
-function drawStreet(dim) {
+function drawStreet(dim: boolean): void {
   const g = ctx.createLinearGradient(0, 0, 0, 220);
   g.addColorStop(0, C.sky0); g.addColorStop(1, C.sky1);
   ctx.fillStyle = g; ctx.fillRect(0, 0, W, 220);
@@ -484,7 +411,7 @@ function drawStreet(dim) {
   drawSteam();
   if (dim) { ctx.fillStyle = 'rgba(10,18,28,0.20)'; ctx.fillRect(0, 0, W, H); }
 }
-function drawCart() {
+function drawCart(): void {
   ctx.fillStyle = 'rgba(0,0,0,0.32)'; ctx.fillRect(46, 302, 150, 6);
   ctx.fillStyle = '#1a1410';
   ctx.beginPath(); ctx.arc(70, 300, 8, 0, 7); ctx.fill();
@@ -512,7 +439,7 @@ function drawCart() {
   ctx.fillStyle = 'rgba(255,200,110,0.10)'; ctx.fillRect(158, 214, 46, 48);
   ctx.fillStyle = 'rgba(255,200,110,0.07)'; ctx.fillRect(146, 206, 70, 66);
 }
-function drawSteam() {
+function drawSteam(): void {
   for (let i = 0; i < 3; i++) {
     const ph = (state.t * 0.5 + i * 0.33) % 1;
     const y = 232 - ph * 22;
@@ -522,9 +449,9 @@ function drawSteam() {
     ctx.fillRect(124 + i * 8 + Math.round(Math.sin(ph * 6) * 3), Math.round(y), w, 3);
   }
 }
-function person(x, gy, kind, s) {
+function person(x: number, gy: number, kind: string, s: number): void {
   const u = s;
-  const R = (dx, dy, w, h, col) => {
+  const R = (dx: number, dy: number, w: number, h: number, col: string): void => {
     ctx.fillStyle = col;
     ctx.fillRect(Math.round(x + dx * u), Math.round(gy + dy * u), Math.max(1, Math.round(w * u)), Math.max(1, Math.round(h * u)));
   };
@@ -565,7 +492,7 @@ function person(x, gy, kind, s) {
     R(4, -22, 4, 7, '#6b5a3e');
   }
 }
-function drawQueuedCustomers() {
+function drawQueuedCustomers(): void {
   const q = state.queue;
   person(196, 300, 'shop', 1.0);
   for (let i = q.length - 1; i >= 0; i--) {
@@ -582,24 +509,24 @@ function drawQueuedCustomers() {
     }
   }
 }
-function drawEggIcon(x, y) {
+function drawEggIcon(x: number, y: number): void {
   ctx.fillStyle = '#f7e9b8'; ctx.fillRect(x, y, 12, 7);
   ctx.fillStyle = '#e8d49a'; ctx.fillRect(x, y + 6, 12, 2);
   ctx.fillStyle = '#d88a3a'; ctx.fillRect(x + 2, y + 2, 8, 2);
   ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, 11, 8);
 }
-function drawMeatIcon(x, y) {
+function drawMeatIcon(x: number, y: number): void {
   ctx.fillStyle = '#e8d8c0'; ctx.fillRect(x, y, 12, 7);
   ctx.fillStyle = '#c89a76'; ctx.fillRect(x, y + 6, 12, 2);
   ctx.fillStyle = '#8a4a3a'; ctx.fillRect(x + 2, y + 2, 8, 2);
   ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, 11, 8);
 }
-function drawSoyIcon(x, y) {
+function drawSoyIcon(x: number, y: number): void {
   ctx.fillStyle = '#fbf6e6'; ctx.fillRect(x + 1, y + 2, 6, 9);
   ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.strokeRect(x + 1.5, y + 2.5, 5, 8);
   ctx.fillStyle = '#4a78a8'; ctx.fillRect(x + 2, y - 1, 4, 3);
 }
-function bubble(x, y, c) {
+function bubble(x: number, y: number, c: Customer): void {
   const lines = [];
   const e = c.order.egg - c.served.egg;
   const m = c.order.meat - c.served.meat;
@@ -623,13 +550,13 @@ function bubble(x, y, c) {
 }
 
 // ---- Drawing: the ledger ----------------------------------------------------------------
-function paperPanel() {
+function paperPanel(): void {
   ctx.fillStyle = C.paper; ctx.fillRect(420, 0, 220, 360);
   ctx.fillStyle = C.paper2; ctx.fillRect(420, 0, 3, 360);
   ctx.fillStyle = 'rgba(42,36,28,0.05)';
   for (let y = 30; y < 360; y += 18) ctx.fillRect(424, y, 212, 1);
 }
-function drawLedgerPrep() {
+function drawLedgerPrep(): void {
   paperPanel();
   text(state.shopName, 432, 18, 14, C.ink, 'left');
   text(`第 ${state.day} 天`, 626, 18, 9, C.inkSoft, 'right');
@@ -668,12 +595,12 @@ function drawLedgerPrep() {
   text('↑↓ 选行 · ←→ 调整', 430, 322, 9, C.inkSoft, 'left');
   text('价格低客流多，口碑也带客。', 430, 336, 9, C.inkSoft, 'left');
 }
-function drawLedgerDay() {
+function drawLedgerDay(): void {
   paperPanel();
   text('账 本', 432, 18, 14, C.ink, 'left');
   text(`第 ${state.day} 天`, 626, 18, 9, C.inkSoft, 'right');
   let y = 40;
-  const row = (label, val, col) => {
+  const row = (label: string, val: string, col: string): void => {
     text(label, 430, y, 11, C.inkSoft, 'left');
     text(val, 626, y, 11, col, 'right'); y += 16;
   };
@@ -701,16 +628,9 @@ function drawLedgerDay() {
        430, 318, 10, C.inkSoft, 'left');
   if (state.protection > 0) text(`保护 ${state.protection}/2`, 626, 318, 9, C.seal, 'right');
 }
-function btn(x, y, w, h, label, filled) {
-  ctx.fillStyle = filled ? C.awning : 'rgba(242,232,213,0.55)';
-  ctx.fillRect(x, y, w, h);
-  ctx.strokeStyle = 'rgba(42,36,28,0.45)'; ctx.lineWidth = 1;
-  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, h - 1);
-  text(label, x + w / 2, y + h / 2 + 0.5, 10, filled ? C.paper : C.ink);
-}
 
 // ---- Drawing: HUD and screens -----------------------------------------------------------
-function drawFloats() {
+function drawFloats(): void {
   for (const f of state.floats) {
     const a = Math.max(0, 1 - f.t / 1.2);
     ctx.globalAlpha = a;
@@ -718,7 +638,7 @@ function drawFloats() {
     ctx.globalAlpha = 1;
   }
 }
-function drawServiceHud() {
+function drawServiceHud(): void {
   text(`手头 ${yuan(state.money)}`, 16, 18, 12, C.hud, 'left');
   text(`第 ${state.day} 天 · ${state.weather === 'rain' ? '雨' : '晴'}`, 16, 36, 10, C.hudSoft, 'left');
   keyBtn(28, 326, 62, '1 蛋肠');
@@ -728,19 +648,13 @@ function drawServiceHud() {
   text('豆浆自动随单送', 243, 338.5, 9, C.text);
   if (state.hint) text(state.hint, 16, 80, 10, C.hudSoft, 'left');
 }
-function keyBtn(x, y, w, label) {
-  ctx.fillStyle = 'rgba(18,26,38,0.82)'; ctx.fillRect(x, y, w, 24);
-  ctx.strokeStyle = 'rgba(214,223,233,0.35)'; ctx.lineWidth = 1;
-  ctx.strokeRect(x + 0.5, y + 0.5, w - 1, 23);
-  text(label, x + w / 2, y + 12.5, 10, C.text);
-}
-function drawSettleCard() {
+function drawSettleCard(): void {
   ctx.fillStyle = 'rgba(4,8,14,0.55)'; ctx.fillRect(0, 0, 420, 360);
   ctx.fillStyle = C.paper; ctx.fillRect(28, 40, 366, 280);
   ctx.strokeStyle = 'rgba(42,36,28,0.3)'; ctx.strokeRect(28.5, 40.5, 365, 279);
   text(`第 ${state.day} 天 · 「${state.shopName}」收摊`, 50, 66, 16, C.ink, 'left');
   let y = 96;
-  const row = (k, v, col) => { text(k, 50, y, 11, C.inkSoft, 'left'); text(v, 374, y, 11, col, 'right'); y += 18; };
+  const row = (k: string, v: string, col: string): void => { text(k, 50, y, 11, C.inkSoft, 'left'); text(v, 374, y, 11, col, 'right'); y += 18; };
   row('收入', '+' + yuan(state.income), C.good);
   row('成本', '−' + yuan(state.cost), C.bad);
   const gross = state.income - state.cost;
@@ -753,7 +667,7 @@ function drawSettleCard() {
   for (const l of dayLogs) { text(l, 50, y + 10, 10, C.ink, 'left'); y += 15; }
   text(state.day < tune.days ? `回车 → 第 ${state.day + 1} 天` : '回车 → 交房租', 211, 300, 12, C.seal);
 }
-function drawChoice() {
+function drawChoice(): void {
   const ch = state.choice; if (!ch) return;
   ctx.fillStyle = 'rgba(4,8,14,0.62)'; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = C.paper; ctx.fillRect(90, 96, 460, 168);
@@ -766,14 +680,14 @@ function drawChoice() {
     text(`${i + 1}. ${o.label}`, 320, y, 12, C.ink);
   });
 }
-function drawEnding() {
-  const e = state.ending;
+function drawEnding(): void {
+  const e = state.ending as string;
   ctx.fillStyle = 'rgba(4,8,14,0.70)'; ctx.fillRect(0, 0, W, H);
   ctx.fillStyle = C.paper; ctx.fillRect(60, 22, 520, 316);
   ctx.strokeStyle = 'rgba(42,36,28,0.3)'; ctx.strokeRect(60.5, 22.5, 519, 315);
-  const titles = { belong: '留下', survive: '撑着', fold: '收摊' };
+  const titles: Record<string, string> = { belong: '留下', survive: '撑着', fold: '收摊' };
   text(titles[e] || '结局', 90, 50, 22, C.ink, 'left');
-  const paras = {
+  const paras: Record<string, string> = {
     belong: `「${state.shopName}」这条街记住了你。房租交上了，王阿姨的孙子也记住了你家的蛋肠。你在老城区有了自己的一小片天地。`,
     survive: `「${state.shopName}」撑过来了。房租交上了，但这条街还没真正认识你。也许下次，记得给街坊多留一份蛋肠。`,
     fold: state.memoryGift ? `你把「${state.shopName}」的摊子收了。钱不够交房租，但有人记得你送的那份蛋肠。` : `你把「${state.shopName}」的摊子收了。钱不够交房租，这条街还没来得及记住你。`,
@@ -794,10 +708,10 @@ function drawEnding() {
   text(`自己：${state.creditGiven ? '你赊过账给小李' : '你没赊过账'} · ${state.memoryGift ? '你先做了人' : '你把账算得很紧'}`, 90, y, 10, C.ink, 'left'); y += 14;
   text('R 或回车：重开', 320, 322, 11, C.seal);
 }
-function drawPause() { ctx.fillStyle = 'rgba(4,8,14,0.62)'; ctx.fillRect(0, 0, W, H); text('暂停', 320, 168, 26, C.text); text('P 继续 · M 静音', 320, 202, 11, C.dim); }
+function drawPause(): void { ctx.fillStyle = 'rgba(4,8,14,0.62)'; ctx.fillRect(0, 0, W, H); text('暂停', 320, 168, 26, C.text); text('P 继续 · M 静音', 320, 202, 11, C.dim); }
 
 // ---- Scenes -----------------------------------------------------------------------------
-function drawTitle() {
+function drawTitle(): void {
   drawStreet(false);
   ctx.fillStyle = 'rgba(4,8,14,0.55)'; ctx.fillRect(0, 0, W, H);
   text(TITLE, 320, 116, 52, C.paper);
@@ -807,7 +721,7 @@ function drawTitle() {
   if (bootIssues.length) text('配置有问题：' + bootIssues.join('；'), 320, 286, 9, '#ffb0a0');
   text('Enter 开始', 320, 318, 13, C.paper);
 }
-function drawPlay() {
+function drawPlay(): void {
   if (state.phase === 'name') { drawStreet(true); return; }
   const dim = state.phase === 'settle' || state.phase === 'ending';
   drawStreet(dim);
@@ -825,13 +739,13 @@ function drawPlay() {
   }
   if (state.choice) drawChoice();
 }
-function drawPrepHud() {
+function drawPrepHud(): void {
   text(`手头 ${yuan(state.money)}`, 16, 18, 12, C.hud, 'left');
   text(`第 ${state.day} 天 · ${state.weather === 'rain' ? '雨' : '晴'}`, 16, 36, 10, C.hudSoft, 'left');
   if (state.hint) text(state.hint, 16, 80, 10, C.hudSoft, 'left');
   text(`目标 ${state.target} 份肠粉`, 16, 98, 10, C.hudSoft, 'left');
 }
-function drawFigures() {
+function drawFigures(): void {
   clear('#0b1017');
   text('单位', 320, 24, 12, C.dim);
   const figs = [['shop', '摊主'], ['wang', '王阿姨'], ['li', '小李'], ['generic', '客人']];
@@ -843,7 +757,7 @@ function drawFigures() {
   text('每个角色都有自己的轮廓与道具：帽子、头巾、头盔和外送箱、背包。', 320, 318, 10, C.dim);
 }
 
-const scenes = {
+const scenes: Record<string, { update: (dt: number) => void; draw: () => void }> = {
   figures: { update(dt) { state.t += dt; }, draw() { drawFigures(); } },
   title: {
     update() {
@@ -878,7 +792,7 @@ const scenes = {
 };
 
 let repeatT = 0;
-function updatePrep(dt) {
+function updatePrep(dt: number): void {
   if (pressed('ArrowUp') || pressed('KeyW')) state.prepField = (state.prepField + 4) % 5;
   if (pressed('ArrowDown') || pressed('KeyS')) state.prepField = (state.prepField + 1) % 5;
   if (down.has('ArrowLeft') || down.has('ArrowRight') || down.has('KeyA') || down.has('KeyD')) {
@@ -891,7 +805,7 @@ function updatePrep(dt) {
   if (pressed('Enter') || pressed('Space')) openShop();
   handleClicks();
 }
-function updateService(dt) {
+function updateService(dt: number): void {
   state.spawnT -= dt;
   if (state.spawnT <= 0 && state.arrivals.length && state.queue.length < 3) {
     spawnNext();
@@ -921,15 +835,16 @@ function updateService(dt) {
   if (!state.arrivals.length && !state.queue.length) endService();
   handleClicks();
 }
-function updateChoice() {
+function updateChoice(): void {
   if (pressed('Digit1') || pressed('Numpad1')) choose(0);
   if (pressed('Digit2') || pressed('Numpad2')) choose(1);
-  if (pressed('Enter')) choose(state.choice.sel);
+  if (pressed('Enter') && state.choice) choose(state.choice.sel);
   handleClicks();
 }
-function handleClicks() {
+function handleClicks(): void {
   while (clicks.length) {
-    const { x, y } = clicks.shift();
+    const click = clicks.shift(); if (!click) break;
+    const { x, y } = click;
     if (state.choice) {
       state.choice.options.forEach((o, i) => {
         const by = 188 + i * 34;
@@ -960,22 +875,22 @@ function handleClicks() {
 }
 
 // ---- Loop -------------------------------------------------------------------------------
-function step() {
-  if (pressed('KeyM')) { setMuted(!muted); hit.delete('KeyM'); }
+function step(): void {
+  if (pressed('KeyM')) { toggleMuted(); hit.delete('KeyM'); }
   scenes[scene].update(STEP);
   hit.clear();
 }
-let last, acc = 0, ALPHA = 1;
-function tick() {
+let last: number, acc = 0, ALPHA = 1;
+function tick(): void {
   const now = clock.now();
   acc += Math.min(now - last, 0.25); last = now;
   while (acc >= STEP) { step(); acc -= STEP; }
   ALPHA = acc / STEP;
   drawFrame();
 }
-function drawDebug() {
+function drawDebug(): void {
   if (params.get('debug') !== '1') return;
-  const lines = [`money=${state.money} income=${state.income} cost=${state.cost} rollPrice=${state.rollPrice} stock=${state.stockRoll}/${state.stockSoy} phase=${state.phase}`];
+  const lines = [`money=${state.money} income=${state.income} cost=${state.cost} rollPrice=${(state as Loose).rollPrice} stock=${(state as Loose).stockRoll}/${state.stockSoy} phase=${state.phase}`];
   for (const e of events.slice(-5)) {
     let s; try { s = JSON.stringify(e); } catch (_) { s = String(e); }
     lines.push(s.slice(0, 90));
@@ -983,22 +898,22 @@ function drawDebug() {
   ctx.fillStyle = 'rgba(4,8,14,0.78)'; ctx.fillRect(6, 6, 430, 14 + lines.length * 11);
   lines.forEach((l, i) => text(l, 10, 18 + i * 11, 8, '#ffd0d0', 'left'));
 }
-function drawFrame() { syncNameLayer(scene === 'play' && state.phase === 'name'); scenes[scene].draw(); drawDebug(); }
-function frame() { tick(); requestAnimationFrame(frame); }
-function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
+function drawFrame(): void { syncNameLayer(scene === 'play' && state.phase === 'name'); scenes[scene].draw(); drawDebug(); }
+function frame(): void { tick(); requestAnimationFrame(frame); }
+function timer(): void { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
 
 // ---- What a check can read and drive ----------------------------------------------------
-window.game = {
-  get scene() { return scene; },
-  get state() { return state; },
-  press(code) { hit.add(code); },
-  hold(code, on) { on ? down.add(code) : down.delete(code); },
-  get events() { return events; },
-  step(n = 1, draw = true, alpha = 1) {
+install({
+  get scene(): string { return scene; },
+  get state(): GameState { return state; },
+  press(code: string): void { hit.add(code); },
+  hold(code: string, on: boolean): void { on ? down.add(code) : down.delete(code); },
+  get events(): Loose[] { return events; },
+  step(n = 1, draw = true, alpha = 1): void {
     for (let i = 0; i < n; i++) step();
     if (draw) { ALPHA = alpha; drawFrame(); }
   },
-};
+});
 
 reset();
 scene = params.get('scene') || 'title';
