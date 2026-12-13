@@ -1,7 +1,7 @@
 {
   "start_money": 45.0,
   "daily_cost": 3.0,
-  "rent": 70.0,
+  "rent": 105.0,
   "days": 3,
   "rain_day": 2,
   "egg_cost": 1.2,
@@ -10,7 +10,7 @@
   "meat_price": 5.0,
   "start_stock_egg": 8,
   "start_stock_meat": 6,
-  "max_stock": 24,
+  "max_stock": 30,
   "customers": 12,
   "gap": 2.0,
   "patience": 10.0,
@@ -47,5 +47,10 @@
   "event_fee": 5.0,
   "event_bonus": 10.0,
   "music_volume": 0.35,
-  "sfx_volume": 0.7
+  "sfx_volume": 0.7,
+  "double_egg_price": 7.0,
+  "double_meat_price": 8.0,
+  "commit_margin_target": 25.0,
+  "commit_volume_cash": 8.0,
+  "commit_nostock_rent_cut": 8.0
 }

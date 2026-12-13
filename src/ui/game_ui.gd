@@ -19,6 +19,7 @@ var hud_day: Label
 var hud_stock: Label
 
 var ledger: PanelContainer
+var ledger_scroll: ScrollContainer
 var ledger_vbox: VBoxContainer
 var header_name: Label
 var header_day: Label
@@ -28,14 +29,10 @@ var event_name: Label
 var event_note: Label
 
 var prep_box: VBoxContainer
-var item_costs: Array = []
 var item_rows: Array = []
 var field_rows: Array = []
-var goal_label: Label
-var goal_count: Label
-var goal_bar: ProgressBar
-var bonus_panel: PanelContainer
-var bonus_label: Label
+var commit_buttons: Array = []
+var commit_hint: Label
 var rent_label: Label
 var rent_gap: Label
 var rent_bar: ProgressBar
@@ -145,6 +142,7 @@ func _build_root() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = theme
+	root.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	add_child(root)
 
 func _label(s: String, variation: StringName) -> Label:
@@ -168,6 +166,16 @@ func _spacer() -> Control:
 	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return c
+
+func _icon_rect(id: String, px: float) -> TextureRect:
+	var t := TextureRect.new()
+	t.texture = main._icon(id) if main != null else null
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.custom_minimum_size = Vector2(px, px)
+	t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
 
 func _build_hud() -> void:
 	hud = VBoxContainer.new()
@@ -198,9 +206,18 @@ func _build_ledger() -> void:
 	margin.add_theme_constant_override("margin_bottom", 12)
 	ledger.add_child(margin)
 
+	# 紧凑窗口放不下整页时由它滚动；常规窗口内容装得下，行为不变。
+	ledger_scroll = ScrollContainer.new()
+	ledger_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ledger_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	ledger_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	ledger_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	margin.add_child(ledger_scroll)
+
 	ledger_vbox = VBoxContainer.new()
-	ledger_vbox.add_theme_constant_override("separation", 10)
-	margin.add_child(ledger_vbox)
+	ledger_vbox.add_theme_constant_override("separation", 8)
+	ledger_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ledger_scroll.add_child(ledger_vbox)
 
 	var header := HBoxContainer.new()
 	header_name = _label("", &"Title")
@@ -234,63 +251,81 @@ func _build_ledger() -> void:
 	prep_box.add_theme_constant_override("separation", 4)
 	ledger_vbox.add_child(prep_box)
 
-	var names := ["蛋肠", "肉肠", "蛋肉肠"]
-	for i in range(3):
-		var row := HBoxContainer.new()
-		var nm := _label(names[i], &"Item")
-		nm.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		var cost := _label("", &"Sub")
-		cost.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		row.add_child(nm)
-		row.add_child(cost)
-		prep_box.add_child(row)
-		item_costs.append(cost)
-		item_rows.append(row)
+	# 今日承诺（三选一）
+	prep_box.add_child(_label("今日承诺（选一个）", &"Sub"))
+	commit_buttons = []
+	for c in main.content.get("daily_commitments", []):
+		var cid := String(c.get("id", ""))
+		var b := _button("", &"Compact", func(): main.set_commitment(cid))
+		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+		b.custom_minimum_size.y = 30
+		prep_box.add_child(b)
+		commit_buttons.append({"id": cid, "button": b})
+	commit_hint = _label("", &"Micro")
+	prep_box.add_child(commit_hint)
+	prep_box.add_child(_label("今日承诺会在收摊结算。", &"Micro"))
 
-	for i in range(5):
+	# 品项价格行（5）+ 备货行（2），共 7 个字段，与 main._fields() 同序
+	field_rows = []
+	var fi := 0
+	for it in main.items:
+		var id := String(it.get("id", ""))
 		var row := HBoxContainer.new()
-		row.add_theme_constant_override("separation", 8)
+		row.add_theme_constant_override("separation", 6)
 		var accent := ColorRect.new()
 		accent.custom_minimum_size = Vector2(2, 28)
 		accent.color = Color.TRANSPARENT
 		row.add_child(accent)
-		var lab := _label("", &"Sub")
-		lab.custom_minimum_size.x = 48
-		row.add_child(lab)
-		row.add_child(_spacer())
+		var icon := _icon_rect(id, 24)
+		row.add_child(icon)
+		var nm := _label(String(it.get("name", "")), &"Sub")
+		nm.custom_minimum_size.x = 56
+		row.add_child(nm)
+		var cost := _label("", &"Micro")
+		cost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		cost.clip_text = true
+		row.add_child(cost)
 		var val := _label("", &"BodyStrong")
 		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		val.custom_minimum_size.x = 150
+		val.custom_minimum_size.x = 88
 		row.add_child(val)
-		var idx := i
-		var minus := _button("−", &"Secondary", func(): main._adjust_field(idx, -1))
-		minus.custom_minimum_size = Vector2(44, 34)
-		var plus := _button("+", &"Secondary", func(): main._adjust_field(idx, 1))
-		plus.custom_minimum_size = Vector2(44, 34)
+		var idx := fi
+		var minus := _button("−", &"Compact", func(): main._adjust_field(idx, -1))
+		minus.custom_minimum_size = Vector2(32, 24)
+		var plus := _button("+", &"Compact", func(): main._adjust_field(idx, 1))
+		plus.custom_minimum_size = Vector2(32, 24)
 		row.add_child(minus)
 		row.add_child(plus)
 		prep_box.add_child(row)
-		field_rows.append({"accent": accent, "label": lab, "value": val, "minus": minus, "plus": plus})
-
-	var goal_row := HBoxContainer.new()
-	goal_label = _label("", &"Body")
-	goal_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	goal_count = _label("", &"BodyStrong")
-	goal_row.add_child(goal_label)
-	goal_row.add_child(goal_count)
-	prep_box.add_child(goal_row)
-	goal_bar = ProgressBar.new()
-	goal_bar.custom_minimum_size.y = 6
-	goal_bar.max_value = 100.0
-	goal_bar.show_percentage = false
-	prep_box.add_child(goal_bar)
-
-	bonus_panel = PanelContainer.new()
-	bonus_panel.theme_type_variation = &"Ticket"
-	bonus_label = _label("", &"Body")
-	bonus_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	bonus_panel.add_child(bonus_label)
-	prep_box.add_child(bonus_panel)
+		field_rows.append({"accent": accent, "label": nm, "value": val, "minus": minus, "plus": plus, "icon": icon, "cost": cost})
+		fi += 1
+	for ing in [["egg", "蛋"], ["meat", "肉"]]:
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var accent := ColorRect.new()
+		accent.custom_minimum_size = Vector2(2, 28)
+		accent.color = Color.TRANSPARENT
+		row.add_child(accent)
+		var nm := _label(String(ing[1]) + "备货", &"Sub")
+		nm.custom_minimum_size.x = 86
+		row.add_child(nm)
+		var cost := _label("", &"Micro")
+		cost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(cost)
+		var val := _label("", &"BodyStrong")
+		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		val.custom_minimum_size.x = 88
+		row.add_child(val)
+		var idx := fi
+		var minus := _button("−", &"Compact", func(): main._adjust_field(idx, -1))
+		minus.custom_minimum_size = Vector2(32, 24)
+		var plus := _button("+", &"Compact", func(): main._adjust_field(idx, 1))
+		plus.custom_minimum_size = Vector2(32, 24)
+		row.add_child(minus)
+		row.add_child(plus)
+		prep_box.add_child(row)
+		field_rows.append({"accent": accent, "label": nm, "value": val, "minus": minus, "plus": plus, "icon": null, "cost": cost})
+		fi += 1
 
 	var rent_row := HBoxContainer.new()
 	rent_label = _label("", &"Sub")
@@ -316,7 +351,7 @@ func _build_ledger() -> void:
 
 func _build_service() -> void:
 	service_box = VBoxContainer.new()
-	service_box.add_theme_constant_override("separation", 10)
+	service_box.add_theme_constant_override("separation", 8)
 	ledger_vbox.add_child(service_box)
 
 	var sum := HBoxContainer.new()
@@ -332,27 +367,36 @@ func _build_service() -> void:
 	service_box.add_child(svc_gross)
 
 	var stock_row := HBoxContainer.new()
-	stock_row.add_theme_constant_override("separation", 8)
-	var stock_names := ["蛋", "肉", "蛋肉"]
-	for i in range(3):
+	stock_row.add_theme_constant_override("separation", 6)
+	stock_tiles = []
+	for it in main.items:
+		var id := String(it.get("id", ""))
 		var tile := PanelContainer.new()
-		tile.custom_minimum_size = Vector2(110, 76)
+		tile.custom_minimum_size = Vector2(72, 84)
 		tile.add_theme_stylebox_override("panel", tile_style)
 		var tv := VBoxContainer.new()
 		tv.add_theme_constant_override("separation", 0)
-		var tn := _label(stock_names[i], &"Sub")
+		var icon := _icon_rect(id, 24)
+		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
 		var tc := _label("0", &"Item")
-		tv.add_child(tn)
+		tc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		var tn := _label(String(it.get("short", "")), &"Micro")
+		tn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		tv.add_child(icon)
 		tv.add_child(tc)
+		tv.add_child(tn)
 		tile.add_child(tv)
 		stock_row.add_child(tile)
-		stock_tiles.append({"tile": tile, "count": tc})
+		stock_tiles.append({"id": id, "tile": tile, "count": tc})
 	service_box.add_child(stock_row)
 	stock_can = _label("", &"Sub")
 	service_box.add_child(stock_can)
 
+	log_rows = []
 	for i in range(6):
 		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var icon := _icon_rect("", 16)
 		var who := _label("", &"BodyStrong")
 		who.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		var what := _label("", &"Sub")
@@ -360,11 +404,12 @@ func _build_service() -> void:
 		var amt := _label("", &"Body")
 		amt.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		amt.custom_minimum_size.x = 96
+		row.add_child(icon)
 		row.add_child(who)
 		row.add_child(what)
 		row.add_child(amt)
 		service_box.add_child(row)
-		log_rows.append({"row": row, "who": who, "what": what, "amt": amt})
+		log_rows.append({"row": row, "icon": icon, "who": who, "what": what, "amt": amt})
 
 	var prog_row := HBoxContainer.new()
 	svc_today = _label("", &"BodyStrong")
@@ -386,13 +431,22 @@ func _build_service() -> void:
 	service_box.add_child(svc_bonus)
 
 	key_row = HBoxContainer.new()
-	key_row.add_theme_constant_override("separation", 8)
-	var keys := [["1 蛋肠", "egg"], ["2 肉肠", "meat"], ["3 蛋肉肠", "mixed"]]
-	for k in keys:
-		var b := _button(k[0], &"KeyCap", func(): main._serve(k[1]))
-		b.custom_minimum_size = Vector2(108, 44)
+	key_row.add_theme_constant_override("separation", 6)
+	for it in main.items:
+		var id := String(it.get("id", ""))
+		var b := _button(String(it.get("serve_key", "")), &"KeyCap", func(): main._serve(id))
+		b.icon = main._icon(id)
+		b.expand_icon = true
+		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.custom_minimum_size = Vector2(72, 44)
 		key_row.add_child(b)
 	service_box.add_child(key_row)
+	var hint := _label("", &"Micro")
+	var parts: Array = []
+	for it in main.items:
+		parts.append("%s %s" % [String(it.get("serve_key", "")), String(it.get("name", ""))])
+	hint.text = " · ".join(parts)
+	service_box.add_child(hint)
 
 func _build_toast() -> void:
 	toast_panel = PanelContainer.new()
@@ -606,15 +660,15 @@ func _sync_scale(force: bool) -> void:
 	ledger.offset_right = 0
 	footer_hint.visible = not comp
 	key_row.visible = not comp
-	ledger_vbox.add_theme_constant_override("separation", 6 if comp else 12)
+	ledger_vbox.add_theme_constant_override("separation", 6 if comp else 8)
+	ledger_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if comp else ScrollContainer.SCROLL_MODE_DISABLED
 	for row in field_rows:
-		row["minus"].custom_minimum_size = Vector2(48, 40) * ui
-		row["plus"].custom_minimum_size = Vector2(48, 40) * ui
+		row["minus"].custom_minimum_size = Vector2(32, 24) * ui
+		row["plus"].custom_minimum_size = Vector2(32, 24) * ui
 	open_button.custom_minimum_size.y = 52.0 * ui
 	for b in key_row.get_children():
 		if b is Button:
-			b.custom_minimum_size = Vector2(108, 44) * ui
-	goal_bar.custom_minimum_size.y = 8.0 * ui
+			b.custom_minimum_size = Vector2(72, 44) * ui
 	rent_bar.custom_minimum_size.y = 8.0 * ui
 
 # ---- Refresh (只读状态) ------------------------------------------------------------------
@@ -666,37 +720,41 @@ func _refresh_header() -> void:
 func _refresh_prep() -> void:
 	_refresh_header()
 	event_note.visible = not compact
-	goal_bar.visible = not compact
-	rent_bar.visible = not compact
-	for i in range(item_rows.size()):
-		item_rows[i].visible = not compact
-	var costs: Array = [
-		"成本 %s · 1蛋 · 赚 %s" % [main._yuan(main._unit_cost("egg")), main._yuan(main.egg_price - main._unit_cost("egg"))],
-		"成本 %s · 1肉 · 赚 %s" % [main._yuan(main._unit_cost("meat")), main._yuan(main.meat_price - main._unit_cost("meat"))],
-		"成本 %s · 1蛋+1肉 · 赚 %s" % [main._yuan(main._mixed_unit_cost()), main._yuan(main.mixed_price - main._mixed_unit_cost())],
-	]
-	for i in range(3):
-		item_costs[i].text = costs[i]
-		item_costs[i].visible = not compact
+	for c in main.content.get("daily_commitments", []):
+		var cid := String(c.get("id", ""))
+		for entry in commit_buttons:
+			if String(entry["id"]) == cid:
+				var sel := cid == String(main.daily_commitment_id)
+				var b: Button = entry["button"]
+				b.text = "%s · %s → %s" % [c.get("name", ""), main._commit_desc(c), main._commit_reward_text(c)]
+				b.theme_type_variation = &"CompactPrimary" if sel else &"Compact"
+				break
+	var cur: Dictionary = main._commitment()
+	commit_hint.text = String(cur.get("hint", "")) if not compact else ""
 	var fs: Array = main._fields()
 	for i in range(mini(fs.size(), field_rows.size())):
 		var f: Dictionary = fs[i]
-		var k: String = f["key"]
 		var row: Dictionary = field_rows[i]
-		row["label"].text = (["蛋肠价", "蛋肠备", "肉肠价", "肉肠备", "蛋肉价"][i] if compact else String(f["label"]))
-		if k.ends_with("price"):
-			row["value"].text = main._yuan(int(main.get(k)))
-		else:
-			var unit: int = main._unit_cost("egg") if k == "stock_egg" else main._unit_cost("meat")
-			row["value"].text = "%d 份 · %s" % [int(main.get(k)), main._yuan(int(main.get(k)) * unit)]
-		var sel := i == int(main.prep_field)
+		var sel := (i + 1) == int(main.prep_focus)
 		row["accent"].color = Palette.SEAL if sel else Color.TRANSPARENT
 		row["label"].add_theme_color_override("font_color", Palette.SEAL_TEXT if sel else Palette.INK_SOFT)
-	goal_label.text = "卖出 %d 份肠粉" % int(main.target)
-	goal_count.text = "%d/%d" % [int(main.sold), int(main.target)]
-	goal_bar.value = 100.0 * float(main.sold) / float(maxi(1, int(main.target)))
-	bonus_label.text = "附加目标：%s → %s" % [main.bonus.get("text", ""), main.bonus.get("reward", "")]
-	var rent: int = main._b_fen("rent", 70.0)
+		if String(f["kind"]) == "price":
+			var id := String(f["item"])
+			var item: Dictionary = main._item(id)
+			row["label"].text = (String(item.get("short", "")) + "价") if compact else String(item.get("name", ""))
+			row["cost"].text = "成本 %s" % main._yuan(main._item_cost(id))
+			row["value"].text = main._yuan(int(main.prices.get(id, 0)))
+		else:
+			var ing := String(f["ingredient"])
+			row["label"].text = ("蛋备" if ing == "egg" else "肉备") if compact else (("蛋" if ing == "egg" else "肉") + "备货")
+			var unit: int = main._unit_cost(ing)
+			var n: int = int(main.stock_egg) if ing == "egg" else int(main.stock_meat)
+			row["cost"].text = "×%s" % main._yuan(unit)
+			row["value"].text = "%d 份 · %s" % [n, main._yuan(n * unit)]
+		row["cost"].visible = not compact
+		if row["icon"] != null:
+			row["icon"].visible = not compact
+	var rent: int = maxi(0, main._b_fen("rent", 105.0) - int(main.rent_cut))
 	var gap: int = maxi(0, rent - int(main.money))
 	rent_label.text = "房租 第 %d 天 %s" % [int(main.balance.get("days", 3)), main._yuan(rent)]
 	rent_gap.text = ("还差 %s" % main._yuan(gap)) if gap > 0 else "够了"
@@ -714,13 +772,13 @@ func _refresh_service() -> void:
 	svc_cost.text = "成本 −%s" % main._yuan(main.cost)
 	svc_gross.text = "毛利 %s" % main._signed(int(main.income) - int(main.cost))
 	svc_gross.add_theme_color_override("font_color", Palette.GOOD if int(main.income) - int(main.cost) >= 0 else Palette.BAD)
-	var counts: Array = [int(main.stock_egg), int(main.stock_meat), mini(int(main.stock_egg), int(main.stock_meat))]
-	for i in range(3):
-		var tile: Dictionary = stock_tiles[i]
-		tile["count"].text = str(counts[i])
-		tile["count"].add_theme_color_override("font_color", Palette.BAD if counts[i] <= 2 else Palette.INK)
-		tile["tile"].add_theme_stylebox_override("panel", tile_style_low if counts[i] <= 2 else tile_style)
-	stock_can.text = "还能做 %d 单" % counts[2]
+	for entry in stock_tiles:
+		var id := String(entry["id"])
+		var n: int = main._can_make(id)
+		entry["count"].text = str(n)
+		entry["count"].add_theme_color_override("font_color", Palette.BAD if n <= 0 else Palette.INK)
+		entry["tile"].add_theme_stylebox_override("panel", tile_style_low if n <= 1 else tile_style)
+	stock_can.text = "可卖 蛋 %d · 肉 %d" % [int(main.stock_egg), int(main.stock_meat)]
 	var lines: Array = main.day_lines
 	var start := maxi(0, lines.size() - log_rows.size())
 	for i in range(log_rows.size()):
@@ -734,18 +792,31 @@ func _refresh_service() -> void:
 			var amt := int(L["amt"])
 			row["amt"].text = "—" if amt == 0 else main._signed(amt)
 			row["amt"].add_theme_color_override("font_color", Palette.GOOD if amt > 0 else (Palette.BAD if amt < 0 else Palette.INK_SOFT))
+			var tex = main._icon(String(L.get("item", "")))
+			row["icon"].texture = tex
+			row["icon"].visible = tex != null
 			row["row"].visible = true
 		else:
 			row["row"].visible = false
-	svc_today.text = "今日 %d/%d · 蛋%d 肉%d 蛋肉%d" % [int(main.sold), int(main.target), int(main.sold_egg), int(main.sold_meat), int(main.sold_mixed)]
+	svc_today.text = "今日 %d/%d" % [int(main.sold), int(main.target)]
 	svc_rep.text = "口碑 %.1f" % float(main.rep)
 	svc_bar.value = 100.0 * float(main.sold) / float(maxi(1, int(main.target)))
-	var rent: int = maxi(0, main._b_fen("rent", 70.0) - int(main.rent_cut))
+	var rent: int = maxi(0, main._b_fen("rent", 105.0) - int(main.rent_cut))
 	var days := int(main.balance.get("days", 3))
 	var left := days - int(main.day)
 	svc_rent.text = ("房租 第%d天 %s（还有%d天）" % [days, main._yuan(rent), left]) if left > 0 else ("今天交房租 %s" % main._yuan(rent))
-	if not main.bonus.is_empty():
-		svc_bonus.text = "附加目标：%s" % main.bonus.get("text", "")
+	var c: Dictionary = main._commitment()
+	if not c.is_empty():
+		var p: Dictionary = main._commit_progress(c)
+		var metric := String(p["metric"])
+		var tail := ""
+		if metric == "gross":
+			tail = "毛利 %s / %s" % [main._signed(int(p["value"])), main._yuan(int(p["goal"]))]
+		elif metric == "stockouts":
+			tail = "断货 %d 次" % int(p["value"])
+		else:
+			tail = "%d / %d 份" % [int(p["value"]), int(p["goal"])]
+		svc_bonus.text = "今日承诺：%s · %s" % [c.get("name", ""), tail]
 		svc_bonus.visible = true
 	else:
 		svc_bonus.visible = false
@@ -754,12 +825,38 @@ func _refresh_settle() -> void:
 	settle_title.text = "第 %d 天 · 「%s」收摊" % [int(main.day), main.shop_name]
 	settle_gross.text = "今日毛利 %s" % main._signed(int(main.income) - int(main.cost))
 	settle_gross.add_theme_color_override("font_color", Palette.GOOD if int(main.income) - int(main.cost) >= 0 else Palette.BAD)
+	var c: Dictionary = main._commitment()
+	var commit_row := "—"
+	var commit_ok := false
+	if not c.is_empty():
+		var p: Dictionary = main._commit_progress(c)
+		commit_ok = bool(p["done"])
+		var reward: Dictionary = c.get("reward", {})
+		if commit_ok:
+			if reward.has("cash"):
+				commit_row = "%s · 达成 +%s" % [c.get("name", ""), main._yuan(main._commit_reward_amount("commit_volume_cash", int(reward["cash"])))]
+			elif reward.has("rent_cut"):
+				commit_row = "%s · 达成 房租 −%s" % [c.get("name", ""), main._yuan(main._commit_reward_amount("commit_nostock_rent_cut", int(reward["rent_cut"])))]
+			else:
+				commit_row = "%s · 达成" % c.get("name", "")
+		else:
+			var short := ""
+			var metric := String(p["metric"])
+			if metric == "gross":
+				short = "（差 %s）" % main._yuan(maxi(0, int(p["goal"]) - int(p["value"])))
+			elif metric == "sold":
+				short = "（差 %d 份）" % maxi(0, int(p["goal"]) - int(p["value"]))
+			commit_row = "%s · 未达成%s" % [c.get("name", ""), short]
+	var sold_parts: Array = []
+	for id in main.item_ids:
+		var nm := String(main._item(String(id)).get("short", id))
+		sold_parts.append("%s%d" % [nm, int(main.sold_by_item.get(id, 0))])
 	var rows: Array = [
 		["收入", "+" + main._yuan(main.income), Palette.GOOD],
 		["成本", "−" + main._yuan(main.cost), Palette.BAD],
 		["剩货", ("%d 份 · 白花 %s" % [int(main.leftover), main._yuan(main.leftover_cost)]) if int(main.leftover) > 0 else "0 份", Palette.BAD if int(main.leftover) > 0 else Palette.INK_SOFT],
-		["卖出", "蛋%d · 肉%d · 蛋肉%d" % [int(main.sold_egg), int(main.sold_meat), int(main.sold_mixed)], Palette.INK_SOFT],
-		["附加目标", ("达成 · %s" % main.bonus.get("reward", "")) if bool(main.bonus_done) else ("未达成 · %s" % main.bonus.get("text", "")), Palette.GOOD if bool(main.bonus_done) else Palette.INK_SOFT],
+		["卖出", " · ".join(sold_parts), Palette.INK_SOFT],
+		["今日承诺", commit_row, Palette.GOOD if commit_ok else Palette.INK_SOFT],
 		["手上", main._yuan(main.money), Palette.INK],
 		["", "", Palette.INK_SOFT],
 	]
@@ -791,7 +888,7 @@ func _refresh_settle() -> void:
 
 func _refresh_choice() -> void:
 	var kind := String(main.choice.get("kind", ""))
-	choice_chip.text = {"wang": "王阿姨", "li": "小李", "zhou": "工地老周"}.get(kind, "街坊")
+	choice_chip.text = {"wang": "王阿姨", "li": "小李", "zhou": "工地老周", "event": String(main.morning_event.get("name", "事件"))}.get(kind, "街坊")
 	choice_body.text = String(main.choice.get("text", ""))
 	var opts: Array = main.choice.get("options", [])
 	for i in range(choice_buttons.size()):

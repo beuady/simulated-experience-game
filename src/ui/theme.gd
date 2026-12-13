@@ -96,6 +96,16 @@ static func build(body_font: Font, pixel_font: Font) -> Theme:
 	_button_type(t, &"Primary", Palette.SEAL_DEEP, Palette.CREAM, true)
 	_button_type(t, &"Secondary", Palette.PAPER_ALT, Palette.INK, false, Palette.INK_45)
 	_button_type(t, &"KeyCap", Palette.KEYCAP_BG, Palette.CREAM, false, Palette.KEYCAP_EDGE)
+	# Compact: 账本里的加减键与承诺选项，内容边距更小，一行能塞下 5 品项。
+	for pair in [[&"Compact", Palette.PAPER_ALT, Palette.INK, false], [&"CompactPrimary", Palette.SEAL_DEEP, Palette.CREAM, true]]:
+		_button_type(t, pair[0], pair[1], pair[2], pair[3], Palette.INK_45 if not pair[3] else Color.TRANSPARENT)
+		for sname in [&"normal", &"hover", &"pressed", &"disabled", &"focus"]:
+			var sb := t.get_stylebox(sname, pair[0]) as StyleBoxFlat
+			if sb != null:
+				sb.set_content_margin_all(2)
+				sb.content_margin_left = 4
+				sb.content_margin_right = 4
+		t.set_font_size(&"font_size", pair[0], 16)
 
 	var bar_bg := _flat(Palette.PAPER_ALT)
 	var bar_fill := _flat(Palette.SEAL)
@@ -171,3 +181,5 @@ static func apply_scale(t: Theme, ui: float) -> void:
 	t.set_font_size(&"font_size", F_PIXEL, px)
 	for name in [&"Primary", &"Secondary", &"KeyCap"]:
 		t.set_font_size(&"font_size", name, roundi(20.0 * ui))
+	t.set_font_size(&"font_size", &"Compact", maxi(14, roundi(16.0 * ui)))
+	t.set_font_size(&"font_size", &"CompactPrimary", maxi(14, roundi(16.0 * ui)))

@@ -1,5 +1,5 @@
-commit: e988125c36b022b00d08c23d656b993617f1b22a
-dirty:  39 个未提交文件
+commit: 68328f09cb148d776aabbcca2a83331306144371
+dirty:  55 个未提交文件
 godot:  4.7.2.stable.official.ed1daf0bf
-frozen: 2026-12-14 02:19:22 +0800
+frozen: 2026-12-14 02:48:00 +0800
 cmd:    tools/golden.sh freeze

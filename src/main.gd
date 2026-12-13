@@ -5,6 +5,7 @@ extends Node2D
 ##
 ## 启动参数（都不传时与旧版行为一致）：
 ##   --balance=<path>  数值覆盖表（相对 res:// 或绝对路径），默认 res://data/balance.json
+##   --content=<path>  内容表（品项/事件/每日承诺），默认 res://data/content.json
 ##   --seed=<n>        随机种子，默认 1
 ##   --speed=<倍率>    缩放出餐间隔/耐心/toast，不缩放按键判定，默认 1
 ##   --state=<名>      prep|service|settle|choice|zhou|ending，直接摆到某个界面
@@ -52,25 +53,19 @@ var shop_name := "早点"
 
 var day := 1
 var money := 4500
-var egg_price := 450
-var meat_price := 650
-var mixed_price := 750
 var stock_egg := 8
 var stock_meat := 6
 var rep := 2.5
 var income := 0
 var cost := 0
 var sold := 0
-var sold_egg := 0
-var sold_meat := 0
-var sold_mixed := 0
 var leftover := 0
 var leftover_cost := 0
 var target := 10
 var goal_done := false
 var weather := "clear"
 var cost_mul := 1.0
-var prep_field := 0
+var prep_focus := 0
 var spawn_t := 0.0
 var queue: Array = []
 var arrivals: Array = []
@@ -89,8 +84,6 @@ var windows_lit := 0
 var t := 0.0
 
 var morning_event: Dictionary = {}
-var bonus: Dictionary = {}
-var bonus_done := false
 var stockouts := 0
 var rent_cut := 0
 var zhou_asked := false
@@ -98,18 +91,61 @@ var zhou_paid := false
 var student_met := false
 var choice: Dictionary = {}
 
+# ---- 内容表与品项（v2 M-A） ---------------------------------------------------------------
+var content: Dictionary = {}
+var items: Array = []               # 按 ui_order 排序
+var item_by_id: Dictionary = {}
+var item_ids: Array[String] = []
+var item_icons: Dictionary = {}     # id -> Texture2D
+var prices: Dictionary = {}         # id -> 分
+var sold_by_item: Dictionary = {}   # id -> 份数
+var daily_commitment_id := "volume"
+var daily_commitment_done := false
+var stock_cap: Dictionary = {}      # 原料 -> 当日可备上限（事件选择用）
+
+# 旧字段名保留为属性：UI 与 econ_sim 继续读写 egg_price 等，实际存 prices。
+var egg_price: int:
+	get:
+		return int(prices.get("egg", 500))
+	set(value):
+		prices["egg"] = value
+var meat_price: int:
+	get:
+		return int(prices.get("meat", 500))
+	set(value):
+		prices["meat"] = value
+var mixed_price: int:
+	get:
+		return int(prices.get("mixed", 600))
+	set(value):
+		prices["mixed"] = value
+var double_egg_price: int:
+	get:
+		return int(prices.get("double_egg", 700))
+	set(value):
+		prices["double_egg"] = value
+var double_meat_price: int:
+	get:
+		return int(prices.get("double_meat", 800))
+	set(value):
+		prices["double_meat"] = value
+
 # ---- Launch parameters (P0: variant testing) ------------------------------------------
 # --balance=<path>  覆盖数值表（相对 res:// 或绝对路径；默认 res://data/balance.json）
 # --seed=<n>        随机种子（默认 1，保持旧行为）
 # --speed=<倍率>    只缩放出餐间隔、耐心、toast 时长；按键判定不缩放（默认 1）
 # --shot=<path>     渲染若干帧后保存 PNG 并退出（配合 --state= 截图）
 const DEFAULT_BALANCE_PATH := "res://data/balance.json"
+const DEFAULT_CONTENT_PATH := "res://data/content.json"
+const CONTENT_SCHEMA_VERSION := 1
 const SHOT_SIZE := Vector2i(1280, 720)
 
 var balance_path := DEFAULT_BALANCE_PATH
+var content_path := DEFAULT_CONTENT_PATH
 var run_seed := 1
 var sim_speed := 1.0
 var shot_path := ""
+var shot_size := SHOT_SIZE
 var winsize_given := false
 
 func _ready() -> void:
@@ -118,6 +154,8 @@ func _ready() -> void:
 	if not _load_balance():
 		get_tree().quit(1)
 		return
+	_load_content()
+	_load_item_icons()
 	font = SystemFont.new()
 	font.font_names = PackedStringArray(["PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC"])
 	_start_music()
@@ -144,8 +182,16 @@ func _apply_launch_args(args: PackedStringArray) -> void:
 			sim_speed = float(a.substr(8).strip_edges())
 		elif a.begins_with("--shot="):
 			shot_path = a.substr(7).strip_edges()
+		elif a.begins_with("--shot-size="):
+			var wh2 := a.substr(12).split("x")
+			if wh2.size() == 2:
+				shot_size = Vector2i(int(wh2[0]), int(wh2[1]))
+		elif a.begins_with("--content="):
+			content_path = a.substr(10).strip_edges()
 	if balance_path == "":
 		balance_path = DEFAULT_BALANCE_PATH
+	if content_path == "":
+		content_path = DEFAULT_CONTENT_PATH
 	if sim_speed <= 0.0:
 		sim_speed = 1.0
 
@@ -197,6 +243,167 @@ func _load_balance() -> bool:
 	print("[launch] seed=%d speed=%.2f%s" % [run_seed, sim_speed, (" shot=%s" % shot_path) if shot_path != "" else ""])
 	return true
 
+# ---- 内容表（content.json） --------------------------------------------------------------
+
+func _load_content() -> void:
+	var defaults := _default_content()
+	var chosen := defaults
+	var path := _resolve_asset_path(content_path)
+	if not FileAccess.file_exists(path):
+		push_warning("[content] 找不到 %s，使用代码内默认内容" % path)
+	else:
+		var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if parsed is Dictionary and int(parsed.get("schema_version", 0)) == CONTENT_SCHEMA_VERSION:
+			chosen = _merge_content(defaults, parsed)
+			print("[content] %s · 品项 %d · 事件 %d · 每日承诺 %d" % [
+				path, chosen["items"].size(), chosen["events"].size(),
+				chosen["daily_commitments"].size()])
+		else:
+			push_warning("[content] 解析失败或 schema_version 不支持，使用代码内默认内容")
+	_apply_content(chosen)
+
+func _merge_content(defaults: Dictionary, parsed: Dictionary) -> Dictionary:
+	var out: Dictionary = defaults.duplicate(true)
+	for key in ["items", "events", "daily_commitments"]:
+		if parsed.has(key) and parsed[key] is Array and not (parsed[key] as Array).is_empty():
+			out[key] = parsed[key]
+	if parsed.has("event_pools") and parsed["event_pools"] is Dictionary:
+		out["event_pools"] = parsed["event_pools"]
+	return out
+
+func _valid_item(it) -> bool:
+	if not (it is Dictionary):
+		return false
+	for key in ["id", "name", "cost", "price_key", "price_min", "price_max", "price_step", "serve_key", "ui_order"]:
+		if not it.has(key):
+			push_warning("[content] 品项缺少字段 %s：%s" % [key, it.get("id", "?")])
+			return false
+	return it["cost"] is Dictionary
+
+func _apply_content(c: Dictionary) -> void:
+	content = c
+	var list: Array = []
+	for it in c.get("items", []):
+		if _valid_item(it):
+			list.append(it)
+	if list.is_empty():
+		push_warning("[content] 没有可用品项，回退内置 3 品项")
+		list = _default_content()["items"]
+	list.sort_custom(func(a, b): return int(a.get("ui_order", 0)) < int(b.get("ui_order", 0)))
+	items = list
+	item_by_id = {}
+	item_ids = []
+	for it in items:
+		var id := String(it["id"])
+		if item_by_id.has(id):
+			push_warning("[content] 品项 id 重复：%s" % id)
+			continue
+		item_by_id[id] = it
+		item_ids.append(id)
+
+func _load_item_icons() -> void:
+	item_icons = {}
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	for it in items:
+		var icon := String(it.get("icon", ""))
+		if icon == "":
+			continue
+		var path := "res://assets/art/items/item.%s.png" % icon
+		if ResourceLoader.exists(path):
+			item_icons[String(it["id"])] = load(path)
+		else:
+			push_warning("[content] 缺少图标：%s" % path)
+
+func _item(id: String) -> Dictionary:
+	return item_by_id.get(id, {})
+
+func _icon(id: String):
+	return item_icons.get(id, null)
+
+func _reset_prices() -> void:
+	prices = {}
+	for it in items:
+		var id := String(it["id"])
+		var key := String(it.get("price_key", ""))
+		var fallback := float(it.get("price_default", 500)) / 100.0
+		if key != "":
+			prices[id] = int(round(float(balance.get(key, fallback)) * 100.0))
+		else:
+			prices[id] = int(it.get("price_default", 500))
+
+func _empty_order() -> Dictionary:
+	var o := {}
+	for id in item_ids:
+		o[id] = 0
+	return o
+
+func _menu_weights() -> Dictionary:
+	var w := {}
+	var total := 0.0
+	for it in items:
+		var id := String(it["id"])
+		if day < int(it.get("available_from_day", 1)):
+			continue
+		var base := maxf(0.0, float(it.get("menu_weight", 0.0)))
+		var bias := float(morning_event.get("%s_bias" % id, 1.0))
+		var v := base * bias
+		if v > 0.0:
+			w[id] = v
+			total += v
+	if total <= 0.0:
+		for id in item_ids:
+			w[id] = 1.0
+			total += 1.0
+	for id in w:
+		w[id] = float(w[id]) / total
+	return w
+
+func _roll_item(weights: Dictionary) -> String:
+	var r := rng.randf()
+	var acc := 0.0
+	for id in weights:
+		acc += float(weights[id])
+		if r < acc:
+			return String(id)
+	return String(item_ids[item_ids.size() - 1])
+
+func _default_content() -> Dictionary:
+	var bias := {"egg_bias": 1.0, "meat_bias": 1.0, "mixed_bias": 1.0, "double_egg_bias": 1.0, "double_meat_bias": 1.0}
+	var events: Array = []
+	for e in [
+		["rain", "雨", "人少 · 进价涨", 0.7, 1.2, 0, 0],
+		["rival", "隔壁新摊", "客人被抢走一些", 0.75, 1.0, 0, 0],
+		["friends", "熟客带朋友", "今天人多", 1.3, 1.0, 0, 0],
+		["exam", "考试周", "蛋肉肠更受欢迎", 1.0, 1.0, 0, 0],
+		["cold", "突然降温", "蛋肠好卖，肉肠少人点", 1.1, 1.0, 0, 0],
+		["supply", "原料断供", "进价涨", 1.0, 1.4, 0, 0],
+		["inspection", "城管检查", "罚了一笔", 1.0, 1.0, 500, 0],
+		["clear", "晴", "寻常的一天", 1.0, 1.0, 0, 0],
+	]:
+		var d: Dictionary = {"id": e[0], "name": e[1], "note": e[2], "cust": e[3], "cost": e[4], "fee": e[5], "bonus": e[6], "forecastable": true, "forecast_text": "", "choice": null}
+		d.merge(bias)
+		if e[0] == "exam":
+			d["mixed_bias"] = 2.2
+		elif e[0] == "cold":
+			d["egg_bias"] = 1.5
+			d["meat_bias"] = 0.6
+		events.append(d)
+	return {
+		"schema_version": CONTENT_SCHEMA_VERSION,
+		"items": [
+			{"id": "egg", "name": "蛋肠", "short": "蛋肠", "icon": "egg_roll", "cost": {"egg": 1, "meat": 0}, "price_key": "egg_price", "price_default": 500, "price_min": 100, "price_max": 1000, "price_step": 50, "serve_key": "1", "available_from_day": 1, "menu_weight": 0.4, "ui_order": 0},
+			{"id": "meat", "name": "肉肠", "short": "肉肠", "icon": "meat_roll", "cost": {"egg": 0, "meat": 1}, "price_key": "meat_price", "price_default": 500, "price_min": 100, "price_max": 1400, "price_step": 50, "serve_key": "2", "available_from_day": 1, "menu_weight": 0.35, "ui_order": 1},
+			{"id": "mixed", "name": "蛋肉肠", "short": "蛋肉", "icon": "mixed_roll", "cost": {"egg": 1, "meat": 1}, "price_key": "mixed_price", "price_default": 600, "price_min": 300, "price_max": 1600, "price_step": 50, "serve_key": "3", "available_from_day": 1, "menu_weight": 0.25, "ui_order": 2},
+		],
+		"events": events,
+		"event_pools": {"1": ["friends", "exam", "cold", "rival", "clear"], "2": ["rain"], "3": ["rival", "supply", "inspection", "friends", "cold", "exam"]},
+		"daily_commitments": [
+			{"id": "volume", "name": "走量", "desc": "卖出 {target} 份", "metric": "sold", "target_source": "day_target", "target_key": "", "target_value": 0, "reward": {"cash": 800}, "hint": "低价、多备，客人越多越好"},
+			{"id": "margin", "name": "毛利", "desc": "今日毛利 ≥ ¥{margin}", "metric": "gross", "target_source": "balance_key", "target_key": "commit_margin_target", "target_value": 2500, "reward": {"rep": 0.3}, "hint": "高价、少备，卖一份赚一份"},
+			{"id": "nostock", "name": "零断货", "desc": "全天零断货", "metric": "stockouts", "target_source": "literal", "target_key": "", "target_value": 0, "reward": {"rent_cut": 800}, "hint": "多备，宁可剩也不能断"},
+		],
+	}
+
 func _apply_state_args(args: PackedStringArray) -> void:
 	for a in args:
 		if a.begins_with("--winsize="):
@@ -207,6 +414,9 @@ func _apply_state_args(args: PackedStringArray) -> void:
 				get_window().size = Vector2i(int(wh[0]), int(wh[1]))
 		elif a == "--state=prep":
 			phase = Phase.PREP
+		elif a == "--state=commit":
+			phase = Phase.PREP
+			daily_commitment_id = "margin"
 		elif a == "--state=service":
 			phase = Phase.PREP
 			_open_shop()
@@ -236,7 +446,7 @@ func _force_shot_window() -> void:
 	var win := get_window()
 	win.mode = Window.MODE_WINDOWED
 	var factor := maxi(1, int(DisplayServer.screen_get_scale()))
-	win.size = SHOT_SIZE * factor
+	win.size = shot_size * factor
 
 func _prepare_shot_state() -> void:
 	# 截图给营业界面一点确定性铺垫：固定推进 4.3 秒（gap=2.0 时会有 2 位客人）。
@@ -255,8 +465,8 @@ func _capture_shot() -> void:
 	await RenderingServer.frame_post_draw
 	var img := get_viewport().get_texture().get_image()
 	# Retina 下帧缓冲是逻辑尺寸 × 屏幕缩放；统一缩回 SHOT_SIZE 保证 golden 可比。
-	if img.get_size() != SHOT_SIZE:
-		img.resize(SHOT_SIZE.x, SHOT_SIZE.y, Image.INTERPOLATE_LANCZOS)
+	if img.get_size() != shot_size:
+		img.resize(shot_size.x, shot_size.y, Image.INTERPOLATE_LANCZOS)
 	var dir := shot_path.get_base_dir()
 	if dir != "":
 		DirAccess.make_dir_recursive_absolute(dir)
@@ -331,9 +541,7 @@ func reset_run() -> void:
 	rng.seed = run_seed
 	day = 1
 	money = _b_fen("start_money", 45.0)
-	egg_price = _b_fen("egg_price", 5.0)
-	meat_price = _b_fen("meat_price", 5.0)
-	mixed_price = _b_fen("mixed_price", 6.0)
+	_reset_prices()
 	stock_egg = int(balance.get("start_stock_egg", 8))
 	stock_meat = int(balance.get("start_stock_meat", 6))
 	rep = _b("rep_start", 2.5)
@@ -356,6 +564,14 @@ func reset_run() -> void:
 	zhou_paid = false
 	student_met = false
 	choice = {}
+	rent_cut = 0
+	daily_commitment_id = "volume"
+	daily_commitment_done = false
+	stock_cap = {}
+	prep_focus = 0
+	sold_by_item = {}
+	for id in item_ids:
+		sold_by_item[id] = 0
 	_prepare_day()
 	phase = Phase.TITLE
 	_sync_ui()
@@ -363,55 +579,25 @@ func reset_run() -> void:
 # ---- Events and daily goals --------------------------------------------------------------
 
 func _event_info(id: String) -> Dictionary:
-	match id:
-		"rain":
-			return {"name": "雨", "note": "人少 · 进价涨", "cust": _b("event_rain_cust", 0.7), "cost": _b("event_rain_cost", 1.2)}
-		"rival":
-			return {"name": "隔壁新摊", "note": "客人被抢走一些", "cust": _b("event_rival_cust", 0.75), "cost": 1.0}
-		"friends":
-			return {"name": "熟客带朋友", "note": "今天人多", "cust": _b("event_friends_cust", 1.3), "cost": 1.0}
-		"exam":
-			return {"name": "考试周", "note": "蛋肉肠更受欢迎", "cust": 1.0, "cost": 1.0, "mixed_bias": _b("event_exam_mixed_bias", 2.2)}
-		"cold":
-			return {"name": "突然降温", "note": "蛋肠好卖，肉肠少人点", "cust": _b("event_cold_cust", 1.1), "cost": 1.0, "egg_bias": _b("event_cold_egg_bias", 1.5), "meat_bias": _b("event_cold_meat_bias", 0.6)}
-		"supply":
-			return {"name": "原料断供", "note": "进价涨", "cust": 1.0, "cost": _b("event_supply_cost", 1.4)}
-		"inspection":
-			return {"name": "城管检查", "note": "罚了一笔", "cust": 1.0, "cost": 1.0, "fee": _b_fen("event_fee", 5.0)}
-		"lottery":
-			return {"name": "彩票中奖", "note": "白得一笔", "cust": 1.0, "cost": 1.0, "bonus": _b_fen("event_bonus", 10.0)}
-		_:
-			return {"name": "晴", "note": "寻常的一天", "cust": 1.0, "cost": 1.0}
+	for e in content.get("events", []):
+		if String(e.get("id", "")) == id:
+			return (e as Dictionary).duplicate(true)
+	push_warning("[content] 未知事件 %s，回退晴天" % id)
+	return {"id": "clear", "name": "晴", "note": "寻常的一天", "cust": 1.0, "cost": 1.0, "fee": 0, "bonus": 0}
 
 func _event_pool(d: int) -> Array:
-	match d:
-		1:
-			return ["friends", "exam", "cold", "lottery", "rival"]
-		2:
-			return ["rain"]
-		3:
-			return ["rival", "supply", "inspection", "friends", "cold", "exam"]
-		_:
-			return ["clear"]
-
-func _bonus_info(d: int) -> Dictionary:
-	match d:
-		1:
-			return {"id": "nostock", "text": "今天零断货", "reward": "奖 %s" % _yuan(_b_fen("bonus_cash", 5.0))}
-		2:
-			return {"id": "volume", "text": "卖出 12 份", "reward": "口碑 +%.1f" % _b("bonus_rep", 0.3)}
-		3:
-			return {"id": "trim", "text": "剩货不超过 2 份", "reward": "房租 −%s" % _yuan(_b_fen("bonus_rent_cut", 5.0))}
-		_:
-			return {"id": "none", "text": "无", "reward": ""}
+	var pools: Dictionary = content.get("event_pools", {})
+	var arr = pools.get(str(d), null)
+	if arr is Array and not (arr as Array).is_empty():
+		return arr
+	return ["clear"]
 
 func _prepare_day() -> void:
 	income = 0
 	cost = 0
 	sold = 0
-	sold_egg = 0
-	sold_meat = 0
-	sold_mixed = 0
+	for id in item_ids:
+		sold_by_item[id] = 0
 	leftover = 0
 	leftover_cost = 0
 	goal_done = false
@@ -419,8 +605,11 @@ func _prepare_day() -> void:
 	arrivals = []
 	spawn_t = 0.0
 	stockouts = 0
-	rent_cut = 0
 	choice = {}
+	stock_cap = {}
+	daily_commitment_done = false
+	daily_commitment_id = "volume"
+	prep_focus = 0
 	var pool := _event_pool(day)
 	var eid: String = pool[rng.randi_range(0, pool.size() - 1)]
 	morning_event = _event_info(eid)
@@ -431,12 +620,19 @@ func _prepare_day() -> void:
 	var goal := int(balance.get("goal", 10))
 	var demand := _b("rain_demand", 0.7) if eid == "rain" else 1.0
 	target = maxi(3, int(round(goal * demand)))
-	bonus = _bonus_info(day)
-	bonus_done = false
 	stock_egg = int(balance.get("start_stock_egg", 8)) if day == 1 else 0
 	stock_meat = int(balance.get("start_stock_meat", 6)) if day == 1 else 0
-	prep_field = 0
+	_maybe_open_event_choice()
 	_sync_ui()
+
+func _maybe_open_event_choice() -> void:
+	var opts: Array = morning_event.get("choice", []) if morning_event.get("choice", []) is Array else []
+	if opts.is_empty():
+		return
+	var labels: Array = []
+	for o in opts:
+		labels.append(String(o.get("label", "")))
+	choice = {"kind": "event", "text": String(morning_event.get("note", "")), "options": labels, "sel": 0, "customer": {}}
 
 func _to_name() -> void:
 	phase = Phase.NAME
@@ -450,56 +646,90 @@ func _on_name_submitted(text: String) -> void:
 	_flash("「%s」开张了。" % shop_name)
 	_sync_ui()
 
-# ---- Prep: five fields, two raw ingredients ----------------------------------------------
+# ---- Prep: 5 item prices + 2 raw stock fields ---------------------------------------------
 
 func _fields() -> Array:
-	var max_stock := int(balance.get("max_stock", 24))
-	return [
-		{"key": "egg_price", "label": "价格", "step": 50, "min": 100, "max": 1000},
-		{"key": "stock_egg", "label": "备货", "step": 1, "min": 0, "max": max_stock},
-		{"key": "meat_price", "label": "价格", "step": 50, "min": 100, "max": 1400},
-		{"key": "stock_meat", "label": "备货", "step": 1, "min": 0, "max": max_stock},
-		{"key": "mixed_price", "label": "价格", "step": 50, "min": 300, "max": 1600},
-	]
+	var out: Array = []
+	for it in items:
+		out.append({
+			"kind": "price",
+			"item": String(it["id"]),
+			"label": "价格",
+			"step": int(it.get("price_step", 50)),
+			"min": int(it.get("price_min", 100)),
+			"max": int(it.get("price_max", 1600)),
+		})
+	var base_cap := int(balance.get("max_stock", 24))
+	out.append({"kind": "stock", "ingredient": "egg", "label": "备货", "step": 1, "min": 0, "max": int(stock_cap.get("egg", base_cap))})
+	out.append({"kind": "stock", "ingredient": "meat", "label": "备货", "step": 1, "min": 0, "max": int(stock_cap.get("meat", base_cap))})
+	return out
 
 func _adjust_field(i: int, dir: int) -> void:
 	var fs := _fields()
 	if i < 0 or i >= fs.size():
 		return
 	var f: Dictionary = fs[i]
-	var k: String = f["key"]
-	var v: int = int(get(k)) + dir * int(f["step"])
-	if v < int(f["min"]) or v > int(f["max"]):
-		return
-	if k.begins_with("stock"):
-		var old: int = int(get(k))
-		set(k, v)
-		if _prep_cost() > money:
-			set(k, old)
-			_flash("手上的钱不够备这么多。")
+	if String(f["kind"]) == "price":
+		var id := String(f["item"])
+		var v: int = int(prices.get(id, 0)) + dir * int(f["step"])
+		if v < int(f["min"]) or v > int(f["max"]):
+			return
+		prices[id] = v
 	else:
-		set(k, v)
+		var ing := String(f["ingredient"])
+		var cur: int = stock_egg if ing == "egg" else stock_meat
+		var v: int = cur + dir * int(f["step"])
+		if v < int(f["min"]) or v > int(f["max"]):
+			return
+		if ing == "egg":
+			stock_egg = v
+		else:
+			stock_meat = v
+		if _prep_cost() > money:
+			if ing == "egg":
+				stock_egg = cur
+			else:
+				stock_meat = cur
+			_flash("手上的钱不够备这么多。")
 	_sync_ui()
 
 func _unit_cost(kind: String) -> int:
 	var base := _b("egg_cost", 1.2) if kind == "egg" else _b("meat_cost", 2.2)
 	return int(round(base * 100.0 * cost_mul))
 
-func _mixed_unit_cost() -> int:
-	return _unit_cost("egg") + _unit_cost("meat")
-
 func _prep_cost() -> int:
 	return stock_egg * _unit_cost("egg") + stock_meat * _unit_cost("meat")
+
+func _item_cost(id: String) -> int:
+	var cost: Dictionary = _item(id).get("cost", {})
+	return int(cost.get("egg", 0)) * _unit_cost("egg") + int(cost.get("meat", 0)) * _unit_cost("meat")
+
+func _can_make(id: String) -> int:
+	var cost: Dictionary = _item(id).get("cost", {})
+	var n := 999999
+	var e := int(cost.get("egg", 0))
+	var m := int(cost.get("meat", 0))
+	if e > 0:
+		n = mini(n, int(floor(float(stock_egg) / float(e))))
+	if m > 0:
+		n = mini(n, int(floor(float(stock_meat) / float(m))))
+	return 0 if n == 999999 else n
 
 func _daily_cost() -> int:
 	return _b_fen("daily_cost", 3.0)
 
 func _price_dev() -> float:
-	var egg_ref := maxf(1.0, _b("egg_price", 4.5) * 100.0)
-	var meat_ref := maxf(1.0, _b("meat_price", 6.5) * 100.0)
-	var mixed_ref := maxf(1.0, _b("mixed_price", 7.5) * 100.0)
-	var avg := (float(egg_price) / egg_ref + float(meat_price) / meat_ref + float(mixed_price) / mixed_ref) / 3.0
-	return avg - 1.0
+	var total := 0.0
+	var n := 0
+	for it in items:
+		var id := String(it["id"])
+		var key := String(it.get("price_key", ""))
+		var ref := float(balance.get(key, float(it.get("price_default", 500)) / 100.0)) * 100.0
+		total += float(prices.get(id, 0)) / maxf(1.0, ref)
+		n += 1
+	if n == 0:
+		return 0.0
+	return total / float(n) - 1.0
 
 func _price_rep_delta() -> float:
 	var d := _price_dev()
@@ -518,6 +748,8 @@ func _forecast() -> int:
 	return maxi(3, int(round(base * cust * _price_mul() * _rep_mul())))
 
 func _open_shop() -> void:
+	if not choice.is_empty():
+		return
 	var c := _prep_cost()
 	var daily := _daily_cost()
 	var total := c + daily
@@ -582,44 +814,32 @@ func _build_customers() -> void:
 		if zhou_paid:
 			arrivals.append({"kind": "extra"})
 			arrivals.append({"kind": "extra"})
-	var w_egg := 0.4 * float(morning_event.get("egg_bias", 1.0))
-	var w_meat := 0.35 * float(morning_event.get("meat_bias", 1.0))
-	var w_mixed := 0.25 * float(morning_event.get("mixed_bias", 1.0))
-	var w_total := w_egg + w_meat + w_mixed
+	var weights := _menu_weights()
 	for c in arrivals:
 		var nm := ""
-		var order := {"egg": 0, "meat": 0, "mixed": 0}
+		var order := _empty_order()
 		match String(c["kind"]):
 			"wang":
 				nm = "王阿姨"
-				order = {"egg": 1, "meat": 0, "mixed": 0}
+				order["egg"] = 1
 			"li":
 				nm = "小李"
-				order = {"egg": 0, "meat": 2, "mixed": 0}
+				order["meat"] = 2
 			"student":
 				nm = "学生小妹"
-				order = {"egg": 2 if egg_price <= 400 else 1, "meat": 0, "mixed": 0}
+				order["egg"] = 2 if egg_price <= 400 else 1
 			"zhou":
 				nm = "工地老周"
-				order = {"egg": 0, "meat": 0, "mixed": 1}
+				order["mixed"] = 1
 			_:
 				nm = NAMES[rng.randi_range(0, NAMES.size() - 1)]
 				var rolls := 1 + (1 if rng.randf() < 0.4 else 0)
-				var egg := 0
-				var meat := 0
-				var mixed := 0
 				for j in range(rolls):
-					var r := rng.randf() * w_total
-					if r < w_egg:
-						egg += 1
-					elif r < w_egg + w_meat:
-						meat += 1
-					else:
-						mixed += 1
-				order = {"egg": egg, "meat": meat, "mixed": mixed}
+					var id := _roll_item(weights)
+					order[id] = int(order[id]) + 1
 		c["name"] = nm
 		c["order"] = order
-		c["served"] = {"egg": 0, "meat": 0, "mixed": 0}
+		c["served"] = _empty_order()
 		c["patience"] = _b("patience", 10.0)
 		c["max_patience"] = c["patience"]
 
@@ -691,6 +911,19 @@ func _choose_impl(i: int) -> void:
 	_sfx("tick")
 	var kind: String = String(choice.get("kind", ""))
 	match kind:
+		"event":
+			var opts: Array = morning_event.get("choice", []) if morning_event.get("choice", []) is Array else []
+			if i >= 0 and i < opts.size():
+				var eff: Dictionary = opts[i].get("effect", {})
+				if eff.has("stock_cap"):
+					for ing in eff["stock_cap"]:
+						stock_cap[String(ing)] = int(eff["stock_cap"][ing])
+				if eff.has("cash"):
+					var cash := int(eff["cash"])
+					money += cash
+					cost += -cash
+					_line("加急费", cash)
+				story_log.append("第%d天：%s——选了「%s」。" % [day, morning_event.get("name", ""), opts[i].get("label", "")])
 		"wang":
 			if i == 0:
 				if stock_egg > 0:
@@ -725,8 +958,8 @@ func _choose_impl(i: int) -> void:
 					money += amt
 					income += amt
 					sold += n
-					sold_mixed += n
-					_line("老周：蛋肉肠 ×%d（批发）" % n, amt)
+					sold_by_item["mixed"] = int(sold_by_item.get("mixed", 0)) + n
+					_line("老周：蛋肉肠 ×%d（批发）" % n, amt, "mixed")
 					zhou_paid = n >= 5
 					story_log.append("第2天：你接下了工地的 %d 份蛋肉肠。" % n)
 					if n < 5:
@@ -752,16 +985,23 @@ func _serve(kind: String) -> void:
 func _serve_impl(kind: String) -> void:
 	if phase != Phase.SERVICE or not choice.is_empty() or queue.is_empty():
 		return
+	var it := _item(kind)
+	if it.is_empty():
+		return
 	var c: Dictionary = queue[0]
 	var serv: Dictionary = c["served"]
 	var order: Dictionary = c["order"]
+	if not order.has(kind):
+		_flash("这一单里没有%s。" % _item_name(kind))
+		return
 	if int(serv[kind]) >= int(order[kind]):
 		_flash("这一单里没有%s了。" % _item_name(kind))
 		return
-	var need_egg := kind == "egg" or kind == "mixed"
-	var need_meat := kind == "meat" or kind == "mixed"
-	var short_egg := need_egg and stock_egg <= 0
-	var short_meat := need_meat and stock_meat <= 0
+	var cost: Dictionary = it.get("cost", {})
+	var need_egg := int(cost.get("egg", 0))
+	var need_meat := int(cost.get("meat", 0))
+	var short_egg := need_egg > 0 and stock_egg < need_egg
+	var short_meat := need_meat > 0 and stock_meat < need_meat
 	if short_egg or short_meat:
 		stockouts += 1
 		rep = maxf(0.0, rep - _b("out_of_stock_rep", 0.3))
@@ -772,29 +1012,26 @@ func _serve_impl(kind: String) -> void:
 		queue.pop_front()
 		_flash("%s不够，%s走了。" % [what, c["name"]])
 		return
-	if need_egg:
-		stock_egg -= 1
-	if need_meat:
-		stock_meat -= 1
+	stock_egg -= need_egg
+	stock_meat -= need_meat
 	serv[kind] = int(serv[kind]) + 1
-	var price := egg_price if kind == "egg" else (meat_price if kind == "meat" else mixed_price)
+	var price := int(prices.get(kind, 0))
 	money += price
 	income += price
 	sold += 1
+	sold_by_item[kind] = int(sold_by_item.get(kind, 0)) + 1
 	_sfx("coin")
-	if kind == "egg":
-		sold_egg += 1
-	elif kind == "meat":
-		sold_meat += 1
-	else:
-		sold_mixed += 1
-	_line("%s：%s ×1" % [c["name"], _item_name(kind)], price)
+	_line("%s：%s ×1" % [c["name"], _item_name(kind)], price, kind)
 	windows_lit = mini(int(balance.get("customers", 12)), windows_lit + 1)
 	if not goal_done and sold >= target:
 		goal_done = true
 		_flash("今日目标达成。")
 		_sfx("goal")
-	var rolls_done := int(serv["egg"]) >= int(order["egg"]) and int(serv["meat"]) >= int(order["meat"]) and int(serv["mixed"]) >= int(order["mixed"])
+	var rolls_done := true
+	for id in item_ids:
+		if int(serv.get(id, 0)) < int(order.get(id, 0)):
+			rolls_done = false
+			break
 	if not rolls_done:
 		return
 	if String(c["kind"]) == "student":
@@ -821,29 +1058,113 @@ func _end_service() -> void:
 	leftover_cost = stock_egg * _unit_cost("egg") + stock_meat * _unit_cost("meat")
 	if leftover > 0:
 		_line("剩货 蛋%d/肉%d · 白花 %s" % [stock_egg, stock_meat, _yuan(leftover_cost)], 0)
-	if not bonus.is_empty():
-		var bid := String(bonus.get("id", ""))
-		bonus_done = (stockouts == 0) if bid == "nostock" else ((sold >= 12) if bid == "volume" else (leftover <= 2))
-		if bonus_done:
-			match bid:
-				"nostock":
-					var cash := _b_fen("bonus_cash", 5.0)
-					money += cash
-					_line("附加目标：零断货", cash)
-					story_log.append("第%d天：今天零断货，奖了 %s。" % [day, _yuan(cash)])
-				"volume":
-					rep = minf(5.0, rep + _b("bonus_rep", 0.3))
-					_line("附加目标：卖够 12 份", 0)
-					story_log.append("第%d天：卖出 %d 份，街坊口碑涨了。" % [day, sold])
-				"trim":
-					rent_cut = _b_fen("bonus_rent_cut", 5.0)
-					_line("附加目标：收得干净", 0)
-					story_log.append("第%d天：剩货只有 %d 份，房东减了 %s。" % [day, leftover, _yuan(rent_cut)])
-		else:
-			story_log.append("第%d天：附加目标「%s」没达成。" % [day, bonus.get("text", "")])
+	_settle_commitment()
 	_sfx("settle")
 	phase = Phase.SETTLE
 	_sync_ui()
+
+# ---- 每日承诺（三选一） ------------------------------------------------------------------
+
+func _commitment() -> Dictionary:
+	for c in content.get("daily_commitments", []):
+		if String(c.get("id", "")) == daily_commitment_id:
+			return c
+	return {}
+
+func _commit_reward_amount(key: String, fallback_fen: int) -> int:
+	return _b_fen(key, float(fallback_fen) / 100.0)
+
+func _commit_target(c: Dictionary) -> int:
+	match String(c.get("target_source", "literal")):
+		"day_target":
+			return int(target)
+		"balance_key":
+			return _b_fen(String(c.get("target_key", "")), float(c.get("target_value", 0)) / 100.0)
+		_:
+			return int(c.get("target_value", 0))
+
+func _commit_progress(c: Dictionary) -> Dictionary:
+	var metric := String(c.get("metric", "sold"))
+	var goal := _commit_target(c)
+	var value := 0
+	match metric:
+		"gross":
+			value = int(income) - int(cost)
+		"stockouts":
+			value = int(stockouts)
+		_:
+			value = int(sold)
+	var done := value <= goal if metric == "stockouts" else value >= goal
+	return {"metric": metric, "value": value, "goal": goal, "done": done}
+
+func _commit_reward_text(c: Dictionary) -> String:
+	var reward: Dictionary = c.get("reward", {})
+	if reward.has("cash"):
+		return "奖 %s" % _yuan(_commit_reward_amount("commit_volume_cash", int(reward["cash"])))
+	if reward.has("rent_cut"):
+		return "房租 −%s" % _yuan(_commit_reward_amount("commit_nostock_rent_cut", int(reward["rent_cut"])))
+	if reward.has("rep"):
+		return "口碑 +%.1f" % float(reward["rep"])
+	return ""
+
+func _commit_desc(c: Dictionary) -> String:
+	var d := String(c.get("desc", ""))
+	var reward: Dictionary = c.get("reward", {})
+	d = d.replace("{target}", str(int(target)))
+	d = d.replace("{margin}", "%.0f" % (float(_commit_target(c)) / 100.0))
+	d = d.replace("{cash}", "%.0f" % (float(_commit_reward_amount("commit_volume_cash", int(reward.get("cash", 800)))) / 100.0))
+	d = d.replace("{rent_cut}", "%.0f" % (float(_commit_reward_amount("commit_nostock_rent_cut", int(reward.get("rent_cut", 800)))) / 100.0))
+	return d
+
+func _commitment_ids() -> Array:
+	var ids: Array = []
+	for c in content.get("daily_commitments", []):
+		ids.append(String(c.get("id", "")))
+	return ids
+
+func set_commitment(id: String) -> void:
+	if not _commitment_ids().has(id):
+		return
+	daily_commitment_id = id
+	prep_focus = 0
+	_sync_ui()
+
+func _cycle_commitment(dir: int) -> void:
+	var ids := _commitment_ids()
+	if ids.is_empty():
+		return
+	var i := ids.find(daily_commitment_id)
+	if i < 0:
+		i = 0
+	daily_commitment_id = String(ids[(i + dir + ids.size()) % ids.size()])
+	_sync_ui()
+
+func _settle_commitment() -> void:
+	var c := _commitment()
+	if c.is_empty():
+		return
+	var prog := _commit_progress(c)
+	daily_commitment_done = bool(prog["done"])
+	var cname := String(c.get("name", ""))
+	var reward: Dictionary = c.get("reward", {})
+	if daily_commitment_done:
+		if reward.has("cash"):
+			var amt := _commit_reward_amount("commit_volume_cash", int(reward["cash"]))
+			money += amt
+			_line("今日承诺：%s 达成" % cname, amt)
+			story_log.append("第%d天：今日承诺「%s」达成，奖了 %s。" % [day, cname, _yuan(amt)])
+		elif reward.has("rent_cut"):
+			var cut := _commit_reward_amount("commit_nostock_rent_cut", int(reward["rent_cut"]))
+			rent_cut += cut
+			_line("今日承诺：%s 达成" % cname, 0)
+			story_log.append("第%d天：今天零断货，房租减了 %s。" % [day, _yuan(cut)])
+		elif reward.has("rep"):
+			rep = minf(5.0, rep + float(reward["rep"]))
+			_line("今日承诺：%s 达成" % cname, 0)
+			story_log.append("第%d天：今日承诺「%s」达成，街坊口碑涨了。" % [day, cname])
+	else:
+		_line("今日承诺：%s 未达成" % cname, 0)
+		story_log.append("第%d天：今日承诺「%s」没达成。" % [day, cname])
 
 func _after_settle() -> void:
 	if day < int(balance.get("days", 3)):
@@ -852,7 +1173,7 @@ func _after_settle() -> void:
 		phase = Phase.PREP
 		_sync_ui()
 		return
-	var rent := maxi(0, _b_fen("rent", 70.0) - rent_cut)
+	var rent := maxi(0, _b_fen("rent", 105.0) - rent_cut)
 	if money >= rent:
 		money -= rent
 		rent_paid = true
@@ -896,8 +1217,8 @@ func _finish() -> void:
 	phase = Phase.ENDING
 	_sync_ui()
 
-func _line(text: String, amt: int) -> void:
-	day_lines.append({"text": text, "amt": amt})
+func _line(text: String, amt: int, item := "") -> void:
+	day_lines.append({"text": text, "amt": amt, "item": item})
 
 func _flash(text: String) -> void:
 	flash = text
@@ -912,7 +1233,8 @@ func _signed(fen: int) -> String:
 	return ("+" if fen >= 0 else "−") + _yuan(absi(fen))
 
 func _item_name(kind: String) -> String:
-	return "蛋肠" if kind == "egg" else ("肉肠" if kind == "meat" else "蛋肉肠")
+	var it := _item(kind)
+	return String(it.get("name", kind))
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
@@ -954,38 +1276,52 @@ func _unhandled_input(event: InputEvent) -> void:
 				reset_run()
 
 func _prep_key(k: int) -> void:
-	var fs := _fields()
+	var rows := _fields().size() + 1
 	match k:
 		KEY_UP, KEY_W:
-			prep_field = (prep_field + fs.size() - 1) % fs.size()
+			prep_focus = (prep_focus + rows - 1) % rows
 		KEY_DOWN, KEY_S:
-			prep_field = (prep_field + 1) % fs.size()
+			prep_focus = (prep_focus + 1) % rows
 		KEY_LEFT, KEY_A:
-			_adjust_field(prep_field, -1)
+			if prep_focus == 0:
+				_cycle_commitment(-1)
+			else:
+				_adjust_field(prep_focus - 1, -1)
 		KEY_RIGHT, KEY_D:
-			_adjust_field(prep_field, 1)
+			if prep_focus == 0:
+				_cycle_commitment(1)
+			else:
+				_adjust_field(prep_focus - 1, 1)
 		KEY_ENTER, KEY_SPACE:
 			_open_shop()
 
 func _service_key(k: int) -> void:
+	var code := ""
 	match k:
 		KEY_1, KEY_KP_1:
-			_serve("egg")
+			code = "1"
 		KEY_2, KEY_KP_2:
-			_serve("meat")
+			code = "2"
 		KEY_3, KEY_KP_3:
-			_serve("mixed")
-		KEY_SPACE:
-			if not queue.is_empty():
-				var c: Dictionary = queue[0]
-				var serv: Dictionary = c["served"]
-				var order: Dictionary = c["order"]
-				if int(serv["egg"]) < int(order["egg"]):
-					_serve("egg")
-				elif int(serv["meat"]) < int(order["meat"]):
-					_serve("meat")
-				elif int(serv["mixed"]) < int(order["mixed"]):
-					_serve("mixed")
+			code = "3"
+		KEY_4, KEY_KP_4:
+			code = "4"
+		KEY_5, KEY_KP_5:
+			code = "5"
+	if code != "":
+		for it in items:
+			if String(it.get("serve_key", "")) == code:
+				_serve(String(it["id"]))
+				return
+		return
+	if k == KEY_SPACE and not queue.is_empty():
+		var c: Dictionary = queue[0]
+		var serv: Dictionary = c["served"]
+		var order: Dictionary = c["order"]
+		for id in item_ids:
+			if int(serv.get(id, 0)) < int(order.get(id, 0)):
+				_serve(String(id))
+				return
 
 # ---- Drawing -----------------------------------------------------------------------------
 
@@ -1088,17 +1424,21 @@ func _draw_customers() -> void:
 		var order: Dictionary = c["order"]
 		var serv: Dictionary = c["served"]
 		var lines := []
-		if int(order["egg"]) - int(serv["egg"]) > 0:
-			lines.append("蛋×%d" % (int(order["egg"]) - int(serv["egg"])))
-		if int(order["meat"]) - int(serv["meat"]) > 0:
-			lines.append("肉×%d" % (int(order["meat"]) - int(serv["meat"])))
-		if int(order["mixed"]) - int(serv["mixed"]) > 0:
-			lines.append("蛋肉×%d" % (int(order["mixed"]) - int(serv["mixed"])))
+		for id in item_ids:
+			var need := int(order.get(id, 0)) - int(serv.get(id, 0))
+			if need > 0:
+				lines.append({"id": String(id), "n": need})
 		var bh := 12 + lines.size() * 26
-		draw_rect(Rect2(x - 70, 380, 140, bh), C_CREAM)
-		draw_rect(Rect2(x - 70, 380, 140, bh), C_INK, false, 1.0)
+		draw_rect(Rect2(x - 66, 380, 132, bh), C_CREAM)
+		draw_rect(Rect2(x - 66, 380, 132, bh), C_INK, false, 1.0)
 		for li in range(lines.size()):
-			_text(Vector2(x, 402 + li * 26), lines[li], 18, C_INK, HORIZONTAL_ALIGNMENT_CENTER)
+			var lid := String(lines[li]["id"])
+			var tex = _icon(lid)
+			if tex != null:
+				draw_texture_rect(tex, Rect2(x - 52, 392 + li * 26, 16, 16), false)
+				_text(Vector2(x - 30, 406 + li * 26), "%s×%d" % [_item_name(lid), int(lines[li]["n"])], 16, C_INK)
+			else:
+				_text(Vector2(x, 406 + li * 26), "%s×%d" % [_item_name(lid), int(lines[li]["n"])], 16, C_INK, HORIZONTAL_ALIGNMENT_CENTER)
 		if ci == 0:
 			var p := clampf(float(c["patience"]) / float(c["max_patience"]), 0.0, 1.0)
 			draw_rect(Rect2(x - 40, 610, 80, 6), Color("#1a2432"))
