@@ -41,7 +41,7 @@ const W = 640, H = 360;         // logical size; a pixel look lowers it and sets
 const PIXEL = true;
 const FONT = "'DejaVu Sans Mono','Menlo','Consolas',monospace";
 const TITLE = '早点';
-const CONTROLS = ['Enter 开始', '↑↓ 选行  ←→ 调整', '1 豆浆  2 包子  3 少糖', 'P 暂停  M 静音'];
+const CONTROLS = ['Enter 开始', '↑↓ 选行  ←→ 调整', '1 肠粉  2 豆浆（送）  3 少糖', 'P 暂停  M 静音'];
 const clock = window.GAME_CLOCK || { now: () => performance.now() / 1000 };
 const CHEAP = params.get('render') === 'cheap';
 let seed;
@@ -55,14 +55,15 @@ const events = [];
 
 // ---- Palette: six o'clock light ----------------------------------------------------------
 const C = {
-  sky0: '#0b1220', sky1: '#243a50', bldg: '#131d2b', bldg2: '#1d2a3a',
-  winOff: '#26384c', winOn: '#ffb25e',
-  road: '#0f151e', road2: '#1b2431',
-  cart: '#3a2a20', cart2: '#523a28', cart3: '#2a1e16',
-  wood: '#6b5a3e', awning: '#c8402a', awning2: '#a83a2e',
+  sky0: '#7fa8c9', sky1: '#f2c795', bldg: '#3a4a60', bldg2: '#2f3d50',
+  winOff: '#596c83', winOn: '#ffe0a2',
+  road: '#55616f', road2: '#6a7684',
+  cart: '#6a4a30', cart2: '#8a6540', cart3: '#4a3320',
+  wood: '#8a6a42', awning: '#c8402a', awning2: '#a83a2e',
   paper: '#f2e8d5', paper2: '#e3d4b8', ink: '#2a241c', inkSoft: '#6f6249',
   seal: '#c8402a', good: '#2f7a52', bad: '#a83a2e',
   text: '#d6dfe9', dim: '#8b98a8', cream: '#fff8e8',
+  hud: '#1c2634', hudSoft: '#3f4d60',
 };
 
 // ---- Screen -----------------------------------------------------------------------------
@@ -185,10 +186,9 @@ addEventListener('resize', () => { if (nameShown) positionNameLayer(); });
 
 // ---- Game state -------------------------------------------------------------------------
 const FIELDS = [
-  { key: 'priceSoy', label: '价格', step: 50, min: 100, max: 800 },
+  { key: 'rollPrice', label: '价格', step: 50, min: 100, max: 1200 },
+  { key: 'stockRoll', label: '备货', step: 1, min: 0, max: 99, stock: true },
   { key: 'stockSoy', label: '备货', step: 1, min: 0, max: 99, stock: true },
-  { key: 'priceBun', label: '价格', step: 50, min: 100, max: 800 },
-  { key: 'stockBun', label: '备货', step: 1, min: 0, max: 99, stock: true },
 ];
 const NAMES = ['老陈', '阿芳', '小周', '老赵', '大叔', '小吴', '阿强', '老孙', '娟姐'];
 const f2 = n => (n / 100).toFixed(2);
@@ -199,16 +199,15 @@ function reset() {
   state = {
     t: 0, day: 1, phase: 'prep',
     money: Math.round(tune.startMoney * 100),
-    priceSoy: Math.round(tune.soyPrice * 100),
-    priceBun: Math.round(tune.bunPrice * 100),
+    rollPrice: Math.round(tune.rollPrice * 100),
+    stockRoll: Math.round(tune.startStockRoll),
     stockSoy: Math.round(tune.startStockSoy),
-    stockBun: Math.round(tune.startStockBun),
     income: 0, cost: 0, soldToday: 0, leftover: 0,
     dayLines: [], log: [],
     queue: [], arrivals: [], spawnT: 0,
     target: 0, goalDone: false,
     weather: 'clear', costMul: 1,
-    noSugar: false, memorySugar: false, memoryBun: false,
+    noSugar: false, memorySugar: false, memoryGift: false,
     creditGiven: false, creditReturned: false,
     protection: 0, rentPaid: false,
     choice: null, ending: null,
@@ -228,12 +227,12 @@ function prepareDay() {
   state.weather = state.day === tune.rainDay ? 'rain' : 'clear';
   state.costMul = state.weather === 'rain' ? 1 + tune.priceShock : 1;
   state.target = Math.max(3, Math.round(tune.dailyGoal * (state.weather === 'rain' ? tune.rainDemand : 1)));
-  state.hint = state.day === 1 ? '定价、备货，然后开门。每卖一份，账本会多一行。' : '';
+  state.hint = state.day === 1 ? '定价、备货，然后开门。一单里的肠粉和豆浆都要出完。' : '';
 }
 const unitCost = (item, mul = state.costMul) =>
-  Math.round((item === 'soy' ? tune.soyCost : tune.bunCost) * 100 * mul);
+  Math.round((item === 'roll' ? tune.rollCost : tune.soyCost) * 100 * mul);
 function prepCost() {
-  return state.stockSoy * unitCost('soy') + state.stockBun * unitCost('bun');
+  return state.stockRoll * unitCost('roll') + state.stockSoy * unitCost('soy');
 }
 function addLine(t, amt) {
   state.dayLines.push({ text: t, amt });
@@ -259,7 +258,7 @@ function openShop() {
   const cost = prepCost();
   if (cost > state.money) { flash('钱不够备货。'); return; }
   state.money -= cost; state.cost += cost;
-  addLine(`备料 ${state.stockSoy} 份豆浆 / ${state.stockBun} 个包子`, -cost);
+  addLine(`备料 ${state.stockRoll} 份肠粉 / ${state.stockSoy} 份豆浆`, -cost);
   if (state.day === 2) { log('第2天：老陈今天没来。'); addLine('老陈今天没来', 0); }
   buildCustomers();
   state.phase = 'service';
@@ -276,12 +275,19 @@ function buildCustomers() {
   if (state.day === 3) {
     put(2, 'wang');
     if (state.creditGiven) put(4, 'li');
-    if (state.memorySugar && state.memoryBun) { list.push({ kind: 'extra' }, { kind: 'extra' }); }
+    if (state.memorySugar && state.memoryGift) { list.push({ kind: 'extra' }, { kind: 'extra' }); }
   }
   for (const c of list) {
-    if (c.kind === 'wang') { c.name = '王阿姨'; c.item = 'soy'; }
-    else if (c.kind === 'li') { c.name = '小李'; c.item = 'bun'; }
-    else { c.name = NAMES[Math.floor(rng() * NAMES.length)]; c.item = rng() < 0.6 ? 'soy' : 'bun'; }
+    let order;
+    if (c.kind === 'wang') { c.name = '王阿姨'; order = { roll: 1, soy: 1 }; }
+    else if (c.kind === 'li') { c.name = '小李'; order = { roll: 2, soy: 1 }; }
+    else {
+      c.name = NAMES[Math.floor(rng() * NAMES.length)];
+      const rolls = 1 + (rng() < 0.4 ? 1 : 0);
+      const soy = rng() < 0.7 ? (rng() < 0.35 ? 2 : 1) : 0;
+      order = { roll: rolls, soy };
+    }
+    c.order = order; c.served = { roll: 0, soy: 0 };
     c.x = 250; c.tx = 250; c.patience = tune.patience; c.maxPatience = tune.patience; c.state = 'wait';
   }
   state.arrivals = list;
@@ -308,49 +314,53 @@ function serve(item) {
   if (state.phase !== 'service' || state.choice) return;
   const c = state.queue[0];
   if (!c) return;
-  if (c.item !== item) { toneBad(); flash('他要的不是这个。'); return; }
-  const stock = item === 'soy' ? state.stockSoy : state.stockBun;
-  if (stock <= 0) {
-    addLine(`${c.name}：${item === 'soy' ? '豆浆' : '包子'}卖完了`, 0);
-    log(`第${state.day}天：${c.name}没买到${item === 'soy' ? '豆浆' : '包子'}。`);
-    removeFront(); toneBad(); return;
+  const left = c.order[item] - c.served[item];
+  if (left <= 0) { toneBad(); flash(`这一单里没有${item === 'roll' ? '肠粉' : '豆浆'}了。`); return; }
+  const stock = item === 'roll' ? state.stockRoll : state.stockSoy;
+  if (stock <= 0) { flash(`${item === 'roll' ? '肠粉' : '豆浆'}卖完了。`); toneBad(); return; }
+  if (item === 'roll') state.stockRoll--; else state.stockSoy--;
+  c.served[item]++;
+  if (item === 'roll') {
+    const price = state.priceRoll;
+    state.money += price; state.income += price; state.soldToday++;
+    addLine(`${c.name}：肠粉 ×1`, price);
+    state.floats.push({ x: c.x + 8, y: 250, t: 0, text: '+' + yuan(price), col: '#ffd890' });
+    state.windowsLit = Math.min(Math.round(tune.windowsMax), state.windowsLit + 1);
+    toneSale();
+    if (!state.goalDone && state.soldToday >= state.target) {
+      state.goalDone = true; flash('今日目标达成。'); toneGoal();
+    }
+  } else {
+    addLine(`${c.name}：豆浆（送）`, 0);
+    if (c.kind === 'wang' && state.day === 1) {
+      if (state.noSugar) {
+        state.memorySugar = true;
+        log('第1天：你记住了王阿姨的豆浆不要糖。');
+        flash('王阿姨笑了：你这孩子记性好。');
+        toneWarm();
+      } else {
+        flash('王阿姨：今天的豆浆有点甜啊。');
+      }
+    }
   }
-  if (item === 'soy') state.stockSoy--; else state.stockBun--;
-  const price = item === 'soy' ? state.priceSoy : state.priceBun;
-  state.money += price; state.income += price; state.soldToday++;
-  addLine(`${c.name}：${item === 'soy' ? '豆浆' : '包子'}`, price);
-  state.floats.push({ x: c.x + 8, y: 250, t: 0, text: '+' + yuan(price), col: '#ffd890' });
-  state.windowsLit = Math.min(Math.round(tune.windowsMax), state.windowsLit + 1);
-  toneSale();
-  if (!state.goalDone && state.soldToday >= state.target) {
-    state.goalDone = true; flash('今日目标达成。'); toneGoal();
-  }
+  const done = c.served.roll >= c.order.roll && c.served.soy >= c.order.soy;
+  if (!done) return;
   if (rng() < tune.tipChance) {
     const tip = Math.round(tune.tipAmount * 100);
     state.money += tip; state.income += tip;
     addLine('小费', tip);
     state.floats.push({ x: c.x + 8, y: 264, t: 0, text: '+' + yuan(tip), col: '#ffd890' });
   }
-  if (c.kind === 'wang' && state.day === 1) {
-    if (state.noSugar) {
-      state.memorySugar = true;
-      log('第1天：你记住了王阿姨的豆浆不要糖。');
-      flash('王阿姨笑了：你这孩子记性好。');
-      toneWarm();
-    } else {
-      flash('王阿姨：今天的豆浆有点甜啊。');
-    }
-  }
   if (c.kind === 'wang' && state.day === 2) {
-    openChoice('王阿姨想给生病的孙子带一个包子。', [
-      { label: '送一个包子（−1 包子）', fn: () => {
-        if (state.stockBun > 0) {
-          state.stockBun--; state.memoryBun = true;
-          log('第2天：你送了王阿姨的孙子一个包子。');
+    openChoice('王阿姨想给生病的孙子带一份肠粉。', [
+      { label: '送一份肠粉（−1 肠粉）', fn: () => {
+        if (state.stockRoll > 0) {
+          state.stockRoll--; state.memoryGift = true;
+          log('第2天：你送了王阿姨的孙子一份肠粉。');
           flash('王阿姨连声道谢。'); toneWarm();
-        } else { flash('包子卖完了，没能送成。'); }
+        } else { flash('肠粉卖完了，没能送成。'); }
       } },
-      { label: '照常收钱', fn: () => { log('第2天：王阿姨想带个包子，你照常收了钱。'); } },
+      { label: '照常收钱', fn: () => { log('第2天：王阿姨想带一份肠粉，你照常收了钱。'); } },
     ]);
   }
   if (c.kind === 'li' && state.day === 2 && !state.creditGiven) {
@@ -377,7 +387,7 @@ function choose(i) {
   opt.fn();
 }
 function endService() {
-  state.leftover = state.stockSoy + state.stockBun;
+  state.leftover = state.stockSoy + state.stockRoll;
   if (state.leftover > 0) addLine(`剩货 ${state.leftover} 份`, 0);
   state.phase = 'settle';
   toneWarm();
@@ -426,7 +436,7 @@ function protectionStep(rent) {
   );
 }
 function finish() {
-  const both = state.memorySugar && state.memoryBun;
+  const both = state.memorySugar && state.memoryGift;
   state.ending = state.rentPaid ? (both ? 'belong' : 'survive') : 'fold';
   state.phase = 'ending';
   toneWarm();
@@ -451,7 +461,7 @@ function drawStreet(dim) {
   ctx.fillStyle = C.road; ctx.fillRect(0, 220, W, 140);
   ctx.fillStyle = C.road2; ctx.fillRect(0, 220, W, 3);
   if (state.weather === 'rain') {
-    ctx.fillStyle = 'rgba(150,180,210,0.22)';
+    ctx.fillStyle = 'rgba(70,100,130,0.22)';
     for (let i = 0; i < 46; i++) {
       const x = (i * 37 + Math.floor(state.t * 110)) % 410;
       const y = (i * 53 + Math.floor(state.t * 260)) % 340;
@@ -463,7 +473,7 @@ function drawStreet(dim) {
     drawQueuedCustomers();
   }
   drawSteam();
-  if (dim) { ctx.fillStyle = 'rgba(4,8,14,0.42)'; ctx.fillRect(0, 0, W, H); }
+  if (dim) { ctx.fillStyle = 'rgba(10,18,28,0.20)'; ctx.fillRect(0, 0, W, H); }
 }
 function drawCart() {
   ctx.fillStyle = 'rgba(0,0,0,0.32)'; ctx.fillRect(46, 302, 150, 6);
@@ -498,7 +508,7 @@ function drawSteam() {
     const ph = (state.t * 0.5 + i * 0.33) % 1;
     const y = 232 - ph * 22;
     const a = 0.34 * (1 - ph);
-    ctx.fillStyle = `rgba(200,214,226,${a.toFixed(3)})`;
+    ctx.fillStyle = `rgba(255,255,255,${(a + 0.15).toFixed(3)})`;
     const w = 3 + Math.round(ph * 3);
     ctx.fillRect(124 + i * 8 + Math.round(Math.sin(ph * 6) * 3), Math.round(y), w, 3);
   }
@@ -553,8 +563,8 @@ function drawQueuedCustomers() {
     const c = q[i];
     const gy = 300;
     person(c.x, gy, c.kind === 'wang' ? 'wang' : c.kind === 'li' ? 'li' : 'generic', 1.1);
-    text(c.name, c.x + 2, 256, 9, C.text);
-    bubble(c.x + 2, 222, c.item, c.kind === 'wang');
+    text(c.name, c.x + 2, 256, 9, C.hud);
+    bubble(c.x + 2, 198, c);
     if (i === 0) {
       const p = Math.max(0, c.patience / c.maxPatience);
       ctx.fillStyle = '#1a2432'; ctx.fillRect(c.x - 15, 306, 32, 3);
@@ -563,23 +573,34 @@ function drawQueuedCustomers() {
     }
   }
 }
-function bubble(x, y, item, noSugar) {
-  ctx.fillStyle = C.cream; ctx.fillRect(x - 18, y, 36, 22);
-  ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.strokeRect(x - 17.5, y + 0.5, 35, 21);
-  ctx.fillStyle = C.cream; ctx.fillRect(x - 2, y + 22, 4, 3);
-  ctx.strokeStyle = C.ink; ctx.lineWidth = 1;
-  if (item === 'soy') {
-    ctx.fillStyle = '#fbf6e6'; ctx.fillRect(x - 14, y + 7, 8, 12);
-    ctx.strokeRect(x - 13.5, y + 7.5, 7, 11);
-    ctx.fillStyle = '#4a78a8'; ctx.fillRect(x - 12, y + 3, 4, 4);
-    ctx.fillStyle = C.ink; ctx.fillRect(x - 12, y + 5, 4, 1);
-  } else {
-    ctx.fillStyle = '#f2d9a8';
-    ctx.fillRect(x - 14, y + 12, 10, 5); ctx.fillRect(x - 13, y + 8, 8, 5); ctx.fillRect(x - 11, y + 6, 4, 3);
-    ctx.strokeRect(x - 13.5, y + 12.5, 9, 4);
-    ctx.fillStyle = C.ink; ctx.fillRect(x - 11, y + 6, 4, 1);
-  }
-  if (noSugar) text('少糖', x + 6, y + 12, 8, C.seal, 'left');
+function drawRollIcon(x, y) {
+  ctx.fillStyle = '#f4efe0'; ctx.fillRect(x, y, 12, 7);
+  ctx.fillStyle = '#e0d6bd'; ctx.fillRect(x, y + 6, 12, 2);
+  ctx.fillStyle = '#5a8f4a'; ctx.fillRect(x + 2, y + 2, 8, 1);
+  ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, 11, 8);
+}
+function drawSoyIcon(x, y) {
+  ctx.fillStyle = '#fbf6e6'; ctx.fillRect(x + 1, y + 2, 6, 9);
+  ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.strokeRect(x + 1.5, y + 2.5, 5, 8);
+  ctx.fillStyle = '#4a78a8'; ctx.fillRect(x + 2, y - 1, 4, 3);
+}
+function bubble(x, y, c) {
+  const lines = [];
+  const r = c.order.roll - c.served.roll;
+  const s = c.order.soy - c.served.soy;
+  if (r > 0) lines.push({ kind: 'roll', n: r });
+  if (s > 0) lines.push({ kind: 'soy', n: s });
+  const h = 8 + lines.length * 14;
+  const w = 54;
+  ctx.fillStyle = C.cream; ctx.fillRect(x - w / 2, y, w, h);
+  ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.strokeRect(x - w / 2 + 0.5, y + 0.5, w - 1, h - 1);
+  ctx.fillStyle = C.cream; ctx.fillRect(x - 2, y + h, 4, 3);
+  lines.forEach((it, i) => {
+    const ly = y + 11 + i * 14;
+    if (it.kind === 'roll') drawRollIcon(x - 24, ly - 5); else drawSoyIcon(x - 24, ly - 7);
+    text('×' + it.n, x + 6, ly, 9, C.ink, 'left');
+    if (it.kind === 'soy' && c.kind === 'wang') text('少糖', x + 22, ly, 7, C.seal, 'left');
+  });
 }
 
 // ---- Drawing: the ledger ----------------------------------------------------------------
@@ -595,35 +616,36 @@ function drawLedgerPrep() {
   text(`第 ${state.day} 天`, 626, 18, 9, C.inkSoft, 'right');
   text(state.weather === 'rain' ? '雨：人少，菜价涨' : '晴：街上人正常',
        432, 38, 9, state.weather === 'rain' ? C.bad : C.inkSoft, 'left');
-  const ys = [78, 98, 144, 164];
+  const ys = [78, 98, 144];
   const items = [
-    { name: '豆浆', cost: unitCost('soy'), margin: state.priceSoy - unitCost('soy'), y: 56 },
-    { name: '包子', cost: unitCost('bun'), margin: state.priceBun - unitCost('bun'), y: 122 },
+    { name: '肠粉', cost: unitCost('roll'), margin: state.rollPrice - unitCost('roll'), y: 56 },
+    { name: '豆浆', cost: unitCost('soy'), margin: 0, y: 122, free: true },
   ];
   for (const it of items) {
     text(it.name, 430, it.y, 11, C.ink, 'left');
-    text(`成本 ${yuan(it.cost)} · 每份赚 ${yuan(it.margin)}`, 626, it.y, 9, it.margin < 0 ? C.bad : C.inkSoft, 'right');
+    text(it.free ? `成本 ${yuan(it.cost)} · 随肠粉送` : `成本 ${yuan(it.cost)} · 每份赚 ${yuan(it.margin)}`,
+         626, it.y, 9, it.margin < 0 ? C.bad : C.inkSoft, 'right');
   }
   FIELDS.forEach((f, i) => {
     const y = ys[i];
     if (state.prepField === i) { ctx.fillStyle = 'rgba(200,64,42,0.10)'; ctx.fillRect(424, y - 10, 212, 20); }
     text(f.label, 430, y, 10, C.ink, 'left');
-    const v = f.key.startsWith('price') ? yuan(state[f.key]) : String(state[f.key]) + (f.key === 'stockSoy' ? ' 份' : ' 个');
+    const v = f.key === 'rollPrice' ? yuan(state[f.key]) : String(state[f.key]) + ' 份';
     text(v, 548, y, 10, C.ink, 'right');
     btn(556, y - 8, 18, 16, '−');
     btn(580, y - 8, 18, 16, '+');
   });
-  ctx.fillStyle = 'rgba(42,36,28,0.18)'; ctx.fillRect(430, 182, 184, 1);
-  text(`备料成本 ${yuan(prepCost())}`, 430, 196, 10, C.ink, 'left');
-  text(`手上 ${yuan(state.money)}`, 430, 210, 10, C.ink, 'left');
-  text(`今日目标 卖出 ${state.target} 份`, 430, 224, 10, C.ink, 'left');
+  ctx.fillStyle = 'rgba(42,36,28,0.18)'; ctx.fillRect(430, 166, 184, 1);
+  text(`备料成本 ${yuan(prepCost())}`, 430, 180, 10, C.ink, 'left');
+  text(`手上 ${yuan(state.money)}`, 430, 194, 10, C.ink, 'left');
+  text(`今日目标 卖出 ${state.target} 份肠粉`, 430, 208, 10, C.ink, 'left');
   const leftDays = tune.days - state.day;
   const rentFen = Math.round(tune.rent * 100);
   text(leftDays > 0 ? `房租 第 ${tune.days} 天 ${yuan(rentFen)}（还有 ${leftDays} 天）` : `今天交房租 ${yuan(rentFen)}`,
-       430, 238, 10, C.inkSoft, 'left');
-  btn(430, 254, 198, 26, '开门（空格）', true);
-  text('↑↓ 选行 · ←→ 调整', 430, 294, 9, C.inkSoft, 'left');
-  text('价格减成本就是每份赚的钱。', 430, 308, 9, C.inkSoft, 'left');
+       430, 222, 10, C.inkSoft, 'left');
+  btn(430, 240, 198, 26, '开门（空格）', true);
+  text('↑↓ 选行 · ←→ 调整', 430, 280, 9, C.inkSoft, 'left');
+  text('价格减成本就是每份赚的钱。', 430, 294, 9, C.inkSoft, 'left');
 }
 function drawLedgerDay() {
   paperPanel();
@@ -643,11 +665,11 @@ function drawLedgerDay() {
   const lines = state.dayLines.slice(-7);
   for (const L of lines) {
     text(L.text, 430, y, 10, C.ink, 'left');
-    text(signed(L.amt), 626, y, 10, L.amt >= 0 ? C.good : C.bad, 'right');
+    text(L.amt === 0 ? '—' : signed(L.amt), 626, y, 10, L.amt > 0 ? C.good : L.amt < 0 ? C.bad : C.inkSoft, 'right');
     if (L.amt > 0) { ctx.fillStyle = C.seal; ctx.fillRect(600, y - 1, 7, 2); }
     y += 13;
   }
-  text(`今日 ${state.soldToday}/${state.target}`, 430, 302, 11, C.ink, 'left');
+  text(`今日肠粉 ${state.soldToday}/${state.target}`, 430, 302, 11, C.ink, 'left');
   const leftDays = tune.days - state.day;
   const rentFen = Math.round(tune.rent * 100);
   text(leftDays > 0 ? `房租 第${tune.days}天 ${yuan(rentFen)}（还有${leftDays}天）` : `今天交房租 ${yuan(rentFen)}`,
@@ -672,15 +694,19 @@ function drawFloats() {
   }
 }
 function drawServiceHud() {
-  text(`手头 ${yuan(state.money)}`, 16, 18, 12, C.text, 'left');
-  text(`第 ${state.day} 天 · ${state.weather === 'rain' ? '雨' : '晴'}`, 16, 36, 10, C.dim, 'left');
+  text(`手头 ${yuan(state.money)}`, 16, 18, 12, C.hud, 'left');
+  text(`第 ${state.day} 天 · ${state.weather === 'rain' ? '雨' : '晴'}`, 16, 36, 10, C.hudSoft, 'left');
   const front = state.queue[0];
   const canSugar = front && front.kind === 'wang';
-  keyBtn(30, 326, 68, '1 豆浆');
-  keyBtn(106, 326, 68, '2 包子');
-  if (canSugar) keyBtn(182, 326, 68, state.noSugar ? '3 少糖 开' : '3 少糖 关');
-  else text('1/2 出餐', 182, 338, 9, C.dim, 'left');
-  if (state.hint) text(state.hint, 16, 80, 10, C.dim, 'left');
+  keyBtn(28, 326, 62, '1 肠粉');
+  keyBtn(98, 326, 90, '2 豆浆（送）');
+  if (canSugar) keyBtn(196, 326, 76, state.noSugar ? '3 少糖 开' : '3 少糖 关');
+  else {
+    ctx.fillStyle = 'rgba(18,26,38,0.82)'; ctx.fillRect(196, 326, 104, 24);
+    ctx.strokeStyle = 'rgba(214,223,233,0.35)'; ctx.lineWidth = 1; ctx.strokeRect(196.5, 326.5, 103, 23);
+    text('一单要出完才结账', 248, 338.5, 9, C.text);
+  }
+  if (state.hint) text(state.hint, 16, 80, 10, C.hudSoft, 'left');
 }
 function keyBtn(x, y, w, label) {
   ctx.fillStyle = 'rgba(18,26,38,0.82)'; ctx.fillRect(x, y, w, 24);
@@ -728,7 +754,7 @@ function drawEnding() {
   const titles = { belong: '留下', survive: '撑着', fold: '收摊' };
   text(titles[e] || '结局', 90, 50, 22, C.ink, 'left');
   const paras = {
-    belong: `「${state.shopName}」这条街记住了你。房租交上了，王阿姨的孙子也记住了你家的包子。你在老城区有了自己的一小片天地。`,
+    belong: `「${state.shopName}」这条街记住了你。房租交上了，王阿姨的孙子也记住了你家的肠粉。你在老城区有了自己的一小片天地。`,
     survive: `「${state.shopName}」撑过来了。房租交上了，但这条街还没真正认识你。也许下次，记得多问一句“还是少糖吗”。`,
     fold: state.memorySugar ? `你把「${state.shopName}」的摊子收了。钱不够交房租，但有人记得你那碗少糖的豆浆。` : `你把「${state.shopName}」的摊子收了。钱不够交房租，这条街还没来得及记住你。`,
   };
@@ -744,8 +770,8 @@ function drawEnding() {
   y = Math.max(y + 6, 236);
   const gross = state.income - state.cost;
   text(`账：毛利 ${signed(gross)} · 房租${state.rentPaid ? '已交' : '没交'}`, 90, y, 10, C.ink, 'left'); y += 14;
-  text(`街：王阿姨${state.memorySugar ? '记得你少糖' : '没记住你'}${state.memoryBun ? ' · 你送过包子' : ''}${state.protection ? ` · 街坊帮过 ${state.protection} 次` : ''}`, 90, y, 10, C.ink, 'left'); y += 14;
-  text(`自己：${state.creditGiven ? '你赊过账给小李' : '你没赊过账'} · ${state.memoryBun ? '你先做了人' : '你把账算得很紧'}`, 90, y, 10, C.ink, 'left'); y += 14;
+  text(`街：王阿姨${state.memorySugar ? '记得你少糖' : '没记住你'}${state.memoryGift ? ' · 你送过肠粉' : ''}${state.protection ? ` · 街坊帮过 ${state.protection} 次` : ''}`, 90, y, 10, C.ink, 'left'); y += 14;
+  text(`自己：${state.creditGiven ? '你赊过账给小李' : '你没赊过账'} · ${state.memoryGift ? '你先做了人' : '你把账算得很紧'}`, 90, y, 10, C.ink, 'left'); y += 14;
   text('R 或回车：重开', 320, 322, 11, C.seal);
 }
 function drawPause() { ctx.fillStyle = 'rgba(4,8,14,0.62)'; ctx.fillRect(0, 0, W, H); text('暂停', 320, 168, 26, C.text); text('P 继续 · M 静音', 320, 202, 11, C.dim); }
@@ -762,7 +788,7 @@ function drawTitle() {
 }
 function drawPlay() {
   if (state.phase === 'name') { drawStreet(true); return; }
-  const dim = state.phase !== 'service';
+  const dim = state.phase === 'settle' || state.phase === 'ending';
   drawStreet(dim);
   if (state.phase === 'prep') { drawLedgerPrep(); drawPrepHud(); }
   else { drawLedgerDay(); }
@@ -779,10 +805,10 @@ function drawPlay() {
   if (state.choice) drawChoice();
 }
 function drawPrepHud() {
-  text(`手头 ${yuan(state.money)}`, 16, 18, 12, C.text, 'left');
-  text(`第 ${state.day} 天 · ${state.weather === 'rain' ? '雨' : '晴'}`, 16, 36, 10, C.dim, 'left');
-  if (state.hint) text(state.hint, 16, 80, 10, C.dim, 'left');
-  text(`目标 ${state.target} 份`, 16, 98, 10, C.dim, 'left');
+  text(`手头 ${yuan(state.money)}`, 16, 18, 12, C.hud, 'left');
+  text(`第 ${state.day} 天 · ${state.weather === 'rain' ? '雨' : '晴'}`, 16, 36, 10, C.hudSoft, 'left');
+  if (state.hint) text(state.hint, 16, 80, 10, C.hudSoft, 'left');
+  text(`目标 ${state.target} 份肠粉`, 16, 98, 10, C.hudSoft, 'left');
 }
 function drawFigures() {
   clear('#0b1017');
@@ -863,12 +889,12 @@ function updateService(dt) {
       removeFront(); toneBad();
     }
   }
-  if (pressed('Digit1') || pressed('Numpad1')) serve('soy');
-  if (pressed('Digit2') || pressed('Numpad2')) serve('bun');
+  if (pressed('Digit1') || pressed('Numpad1')) serve('roll');
+  if (pressed('Digit2') || pressed('Numpad2')) serve('soy');
   if ((pressed('Digit3') || pressed('Numpad3')) && state.queue[0] && state.queue[0].kind === 'wang') {
     state.noSugar = !state.noSugar; toneTick();
   }
-  if (pressed('Space') && state.queue[0]) serve(state.queue[0].item);
+  if (pressed('Space') && state.queue[0]) { const c = state.queue[0]; serve(c.order.roll > c.served.roll ? 'roll' : 'soy'); }
   if (!state.arrivals.length && !state.queue.length) endService();
   handleClicks();
 }
@@ -889,19 +915,19 @@ function handleClicks() {
       continue;
     }
     if (state.phase === 'prep') {
-      const ys = [78, 98, 144, 164];
+      const ys = [78, 98, 144];
       FIELDS.forEach((f, i) => {
         const ry = ys[i];
         if (x >= 556 && x <= 574 && y >= ry - 8 && y <= ry + 8) { adjustField(i, -1); }
         if (x >= 580 && x <= 598 && y >= ry - 8 && y <= ry + 8) { adjustField(i, 1); }
         if (x >= 424 && x <= 636 && y >= ry - 10 && y <= ry + 10) state.prepField = i;
       });
-      if (x >= 430 && x <= 628 && y >= 254 && y <= 280) openShop();
+      if (x >= 430 && x <= 628 && y >= 240 && y <= 266) openShop();
     } else if (state.phase === 'service') {
       if (y >= 326 && y <= 350) {
-        if (x >= 30 && x <= 98) serve('soy');
-        else if (x >= 106 && x <= 174) serve('bun');
-        else if (x >= 182 && x <= 250 && state.queue[0] && state.queue[0].kind === 'wang') {
+        if (x >= 28 && x <= 90) serve('roll');
+        else if (x >= 98 && x <= 188) serve('soy');
+        else if (x >= 196 && x <= 272 && state.queue[0] && state.queue[0].kind === 'wang') {
           state.noSugar = !state.noSugar; toneTick();
         }
       }

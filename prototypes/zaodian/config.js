@@ -9,18 +9,17 @@ window.CONFIG = {
   nameMax: { value: 8, min: 2, max: 12, step: 1 }, // characters in the shop name
 
   // Money is in yuan here and converted to integer fen in the game.
-  startMoney: { value: 30, min: 10, max: 100, step: 5 },   // 元, cash at the start
-  rent: { value: 45, min: 20, max: 90, step: 5 },          // 元, due at the end of the last day
+  startMoney: { value: 35, min: 10, max: 100, step: 5 },   // 元, cash at the start
+  rent: { value: 70, min: 20, max: 120, step: 5 },         // 元, due at the end of the last day
   days: { value: 3, min: 2, max: 7, step: 1 },             // a run's length in days
   rainDay: { value: 2, min: 1, max: 3, step: 1 },          // the day it rains
 
-  soyCost: { value: 1.0, min: 0.5, max: 3, step: 0.1 },    // 元 per unit
-  bunCost: { value: 1.5, min: 0.5, max: 3, step: 0.1 },    // 元 per unit
-  soyPrice: { value: 3.0, min: 1, max: 8, step: 0.5 },     // 元, default price
-  bunPrice: { value: 3.5, min: 1, max: 8, step: 0.5 },     // 元, default price
-  startStockSoy: { value: 8, min: 0, max: 20, step: 1 },   // units pre-filled on the first prep
-  startStockBun: { value: 4, min: 0, max: 20, step: 1 },
-  maxStock: { value: 20, min: 5, max: 40, step: 1 },       // units, per item per day
+  rollCost: { value: 1.5, min: 0.5, max: 6, step: 0.1 },   // 元 per rice roll
+  rollPrice: { value: 5.0, min: 1, max: 12, step: 0.5 },   // 元 per rice roll, default
+  soyCost: { value: 0.5, min: 0.2, max: 3, step: 0.1 },    // 元 per cup; the customer pays nothing
+  startStockRoll: { value: 8, min: 0, max: 20, step: 1 },  // units pre-filled on the first prep
+  startStockSoy: { value: 8, min: 0, max: 20, step: 1 },
+  maxStock: { value: 24, min: 5, max: 40, step: 1 },       // units, per item per day
 
   customersBase: { value: 12, min: 6, max: 24, step: 1 },  // customers on a clear day
   customerGap: { value: 2.0, min: 0.6, max: 5, step: 0.1 },// s between arrivals
