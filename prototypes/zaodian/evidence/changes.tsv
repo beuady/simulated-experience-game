@@ -2,3 +2,4 @@ iteration 1	开局给摊子起名：标题后进入命名屏，名字显示在�
 iteration 2	账本文字改为按屏幕真实分辨率绘制，字号放大约一档，不再发糊	errors: none	evidence/iteration-2-play.png; evidence/iteration-2-small.png
 iteration 3	开张前显示每项成本与每份毛利、房租倒计时；新手保护补足房租差（上限 18/20）	errors: none	evidence/iteration-3-prep.png; evidence/iteration-3-play.png; evidence/iteration-3-small.png
 iteration 4	清晨提亮；订单混合随机；主食换肠粉、豆浆随单送；房租与新成本重算	errors: none	evidence/iteration-4-prep.png; evidence/iteration-4-play.png; evidence/iteration-4-small.png
+iteration 5	修复出餐价格键名导致 NaN；新增启动配置校验、事件日志、写钱检查与 ?debug 面板	errors: none	evidence/iteration-5-play.png

@@ -52,6 +52,17 @@ function rng() {
   return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
 }
 const events = [];
+const bootIssues = [];
+function note(type, data) {
+  const t = state ? Math.round(state.t * 100) / 100 : 0;
+  events.push(Object.assign({ t, type }, data || {}));
+  if (events.length > 50) events.shift();
+}
+function guardMoney(where) {
+  if (!Number.isFinite(state.money) || !Number.isFinite(state.income)) {
+    note('nonfinite', { where, money: state.money, income: state.income });
+  }
+}
 
 // ---- Palette: six o'clock light ----------------------------------------------------------
 const C = {
@@ -258,6 +269,8 @@ function openShop() {
   const cost = prepCost();
   if (cost > state.money) { flash('钱不够备货。'); return; }
   state.money -= cost; state.cost += cost;
+  guardMoney('open');
+  note('open', { cost, money: state.money, price: state.rollPrice, day: state.day });
   addLine(`备料 ${state.stockRoll} 份肠粉 / ${state.stockSoy} 份豆浆`, -cost);
   if (state.day === 2) { log('第2天：老陈今天没来。'); addLine('老陈今天没来', 0); }
   buildCustomers();
@@ -298,7 +311,7 @@ function spawnNext() {
   if (c.kind === 'li' && state.creditGiven && !state.creditReturned && state.day === 3) {
     state.creditReturned = true;
     const amt = Math.round(tune.creditReturn * 100);
-    state.money += amt; state.income += amt;
+    state.money += amt; state.income += amt; guardMoney('credit-return');
     addLine('小李还钱', amt);
     log('第3天：小李把赊的账还了。');
     flash(`小李还了 ${yuan(amt)}。`);
@@ -321,8 +334,11 @@ function serve(item) {
   if (item === 'roll') state.stockRoll--; else state.stockSoy--;
   c.served[item]++;
   if (item === 'roll') {
-    const price = state.priceRoll;
+    let price = state.rollPrice;
+    if (!Number.isFinite(price)) { note('price-fallback', { got: price }); price = Math.round(tune.rollPrice * 100); }
     state.money += price; state.income += price; state.soldToday++;
+    guardMoney('sale');
+    note('sale', { item: 'roll', price, money: state.money });
     addLine(`${c.name}：肠粉 ×1`, price);
     state.floats.push({ x: c.x + 8, y: 250, t: 0, text: '+' + yuan(price), col: '#ffd890' });
     state.windowsLit = Math.min(Math.round(tune.windowsMax), state.windowsLit + 1);
@@ -347,7 +363,7 @@ function serve(item) {
   if (!done) return;
   if (rng() < tune.tipChance) {
     const tip = Math.round(tune.tipAmount * 100);
-    state.money += tip; state.income += tip;
+    state.money += tip; state.income += tip; guardMoney('tip');
     addLine('小费', tip);
     state.floats.push({ x: c.x + 8, y: 264, t: 0, text: '+' + yuan(tip), col: '#ffd890' });
   }
@@ -367,7 +383,7 @@ function serve(item) {
     const amt = Math.round(tune.creditAmount * 100);
     openChoice(`小李：今天忘带钱了，明天给你行吗？（赊 ${yuan(amt)}）`, [
       { label: '让他赊账', fn: () => {
-        state.creditGiven = true; state.money -= amt;
+        state.creditGiven = true; state.money -= amt; guardMoney('credit');
         addLine('借给小李', -amt);
         log(`第2天：你让小李赊了 ${yuan(amt)} 的早饭。`);
         flash('小李：明天一定还。'); toneWarm();
@@ -400,7 +416,7 @@ function closeDay() {
   }
   const rent = Math.round(tune.rent * 100);
   if (state.money >= rent) {
-    state.money -= rent; state.rentPaid = true;
+    state.money -= rent; state.rentPaid = true; guardMoney('rent');
     log(`第${state.day}天：你凑够了房租 ${yuan(rent)}。`);
     finish();
   } else {
@@ -416,6 +432,7 @@ function protectionStep(rent) {
   const shortfall = Math.max(0, rent - state.money);
   const amt = Math.min(shortfall, cap);
   state.money += amt;
+  guardMoney('protection');
   addLine(grant ? '街坊凑的钱' : '老客多给的钱', amt);
   log(`第${state.day}天：钱不够，${grant ? '街坊们凑了' : '一位老客多给了'} ${yuan(amt)}（新手保护 ${state.protection}/2）。`);
   const after = Math.max(0, rent - state.money);
@@ -424,7 +441,7 @@ function protectionStep(rent) {
               : `${grant ? '街坊们凑了' : '一位老客多给了'} ${yuan(amt)}，刚好够交房租。`,
     [{ label: '收下（继续）', fn: () => {
       if (state.money >= rent) {
-        state.money -= rent; state.rentPaid = true;
+        state.money -= rent; state.rentPaid = true; guardMoney('rent-protection');
         log(`第${state.day}天：你凑够了房租 ${yuan(rent)}。`);
         finish();
       } else if (state.protection < 2) {
@@ -784,6 +801,7 @@ function drawTitle() {
   ctx.fillStyle = C.seal; ctx.fillRect(392, 96, 18, 18);
   text('早餐店 · 三天', 320, 158, 13, C.dim);
   CONTROLS.forEach((c, i) => text(c, 320, 210 + i * 22, 11, C.text));
+  if (bootIssues.length) text('配置有问题：' + bootIssues.join('；'), 320, 286, 9, '#ffb0a0');
   text('Enter 开始', 320, 318, 13, C.paper);
 }
 function drawPlay() {
@@ -953,7 +971,17 @@ function tick() {
   ALPHA = acc / STEP;
   drawFrame();
 }
-function drawFrame() { syncNameLayer(scene === 'play' && state.phase === 'name'); scenes[scene].draw(); }
+function drawDebug() {
+  if (params.get('debug') !== '1') return;
+  const lines = [`money=${state.money} income=${state.income} cost=${state.cost} rollPrice=${state.rollPrice} stock=${state.stockRoll}/${state.stockSoy} phase=${state.phase}`];
+  for (const e of events.slice(-5)) {
+    let s; try { s = JSON.stringify(e); } catch (_) { s = String(e); }
+    lines.push(s.slice(0, 90));
+  }
+  ctx.fillStyle = 'rgba(4,8,14,0.78)'; ctx.fillRect(6, 6, 430, 14 + lines.length * 11);
+  lines.forEach((l, i) => text(l, 10, 18 + i * 11, 8, '#ffd0d0', 'left'));
+}
+function drawFrame() { syncNameLayer(scene === 'play' && state.phase === 'name'); scenes[scene].draw(); drawDebug(); }
 function frame() { tick(); requestAnimationFrame(frame); }
 function timer() { if (document.visibilityState === 'visible' && clock.now() - last > 0.1) tick(); }
 
@@ -972,6 +1000,18 @@ window.game = {
 
 reset();
 scene = params.get('scene') || 'title';
+(function checkConfigAtBoot() {
+  for (const k of Object.keys(CONFIG)) {
+    if (k === 'seed') { if (!Number.isFinite(CONFIG[k])) bootIssues.push('seed 不是数字'); continue; }
+    const v = CONFIG[k];
+    if (!v || typeof v !== 'object') { bootIssues.push(k + ' 不是配置项'); continue; }
+    if (!Number.isFinite(v.value)) bootIssues.push(k + '.value 不是数字');
+    if (!Number.isFinite(v.min) || !Number.isFinite(v.max)) bootIssues.push(k + '.min/max 不是数字');
+    else if (v.value < v.min || v.value > v.max) bootIssues.push(k + ' 的值超出范围');
+    if (!Number.isFinite(v.step) || v.step <= 0) bootIssues.push(k + '.step 不是正数');
+  }
+  if (bootIssues.length) note('config-issues', { issues: bootIssues });
+})();
 last = clock.now();
 if (params.get('manual') === '1') drawFrame();
 else { requestAnimationFrame(frame); setInterval(timer, 50); }
