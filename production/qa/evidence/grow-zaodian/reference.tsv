@@ -1,0 +1,187 @@
+browser	/Applications/Google Chrome.app/Contents/MacOS/Google Chrome
+time	2026-12-13 21:56:39
+render	cheap
+ua	HeadlessChrome/158.0.0.0
+scene	0	title
+state	0	title	{"t":0,"day":1,"phase":"name","money":3500,"eggPrice":450,"meatPrice":650,"stockEgg":6,"stockMeat":4,"stockSoy":8,"rep":2.5,"income":0,"cost":0,"soldToday":0,"leftover":0,"dayLines":[],"log":[],"queue
+scene	1	play
+state	1	play	{"t":0,"day":1,"phase":"name","money":3500,"eggPrice":450,"meatPrice":650,"stockEgg":6,"stockMeat":4,"stockSoy":8,"rep":2.5,"income":0,"cost":0,"soldToday":0,"leftover":0,"dayLines":[],"log":[],"queue
+playinput	4	Enter
+frame	3481	64d7b9ba
+frame	3482	4db98733
+frame	3483	4648d7b9
+frame	3484	97d77b6c
+frame	3485	b82f806a
+frame	3486	5ae9a4b3
+frame	3487	ed5d874e
+frame	3488	90c7e5e2
+frame	3489	3d0ee5ec
+frame	3490	f6321b98
+frame	3491	cc97deb4
+frame	3492	b09223e5
+frame	3493	eaae290a
+frame	3494	bebac426
+frame	3495	f4e1221e
+frame	3496	79911d2c
+frame	3497	3c0d4d3c
+frame	3498	c5fbb932
+frame	3499	4bf4476d
+frame	3500	13f894f7
+frame	3501	53d3f10a
+frame	3502	1cba7aba
+frame	3503	a625d172
+frame	3504	a68656ae
+frame	3505	c7e7165
+frame	3506	381f36a8
+frame	3507	326191c8
+frame	3508	154a0f41
+frame	3509	a379419b
+frame	3510	b3a514f7
+frame	3511	4912247
+frame	3512	33299467
+frame	3513	52e7b9bf
+frame	3514	aa609b3e
+frame	3515	203f0394
+frame	3516	a2bd792f
+frame	3517	c110d6cc
+frame	3518	6025e0d6
+frame	3519	40e51aa7
+frame	3520	ef374d5f
+frame	3521	486e4dcf
+frame	3522	f057a479
+frame	3523	7feb56f9
+frame	3524	9b814ebf
+frame	3525	1688467a
+frame	3526	b6d5858f
+frame	3527	70470a46
+frame	3528	99fd9164
+frame	3529	19ce240e
+frame	3530	34385678
+frame	3531	74318c62
+frame	3532	c8fc7c23
+frame	3533	897a9b8a
+frame	3534	b6bf1a4a
+frame	3535	7e97b15e
+frame	3536	52c1ebd6
+frame	3537	9a135217
+frame	3538	9825e82a
+frame	3539	f265396b
+frame	3540	6f8e63a9
+frame	3541	335ecec3
+frame	3542	cacbcd8c
+frame	3543	43ba830a
+frame	3544	66f3223c
+frame	3545	f78b61b3
+frame	3546	8d7ddb98
+frame	3547	32df65dd
+frame	3548	62387a65
+frame	3549	d0213349
+frame	3550	62fa7650
+frame	3551	874ace83
+frame	3552	aaebe08
+frame	3553	2f10661f
+frame	3554	ca9b20a4
+frame	3555	f4f13a2
+frame	3556	7f8df9b
+frame	3557	252073c9
+frame	3558	f7cde7dc
+frame	3559	1e3c2411
+frame	3560	d5ec642b
+frame	3561	8d9c84ec
+frame	3562	86e7ed5e
+frame	3563	daf8ba20
+frame	3564	d43df685
+frame	3565	2c8b2b9f
+frame	3566	fe4fcbcc
+frame	3567	d88f0b74
+frame	3568	966ace80
+frame	3569	934aba36
+frame	3570	6cd84d72
+frame	3571	53054612
+frame	3572	7958bf98
+frame	3573	be74faf4
+frame	3574	f62dc5bc
+frame	3575	7e157ffc
+frame	3576	d4b6172
+frame	3577	124806e2
+frame	3578	4376ce61
+frame	3579	1e55fad5
+frame	3580	3076899f
+frame	3581	3fcc2727
+frame	3582	87b58fd2
+frame	3583	7e9d75a6
+frame	3584	a94379e8
+frame	3585	7fc7f6b5
+frame	3586	73abede1
+frame	3587	29dc73c4
+frame	3588	1eb3b935
+frame	3589	d3e468c7
+frame	3590	a2195543
+frame	3591	b8cf7891
+frame	3592	e9ac177b
+frame	3593	7b776ef
+frame	3594	ad2dd47
+frame	3595	bb5f6984
+frame	3596	d049665
+frame	3597	b0f56856
+frame	3598	bbf500e9
+frame	3599	9d5036a9
+frame	3600	42d12cd9
+state	3600	play	{"t":59.98,"day":1,"phase":"service","money":6150,"eggPrice":450,"meatPrice":650,"stockEgg":0,"stockMeat":1,"stockSoy":2,"rep":1.8,"income":4650,"cost":2000,"soldToday":9,"leftover":0,"dayLines":"[19 
+digits	log	11px "DejaVu Sans Mono", Menlo, Consolas, monospace	tabular	0
+digits	log	9px "DejaVu Sans Mono", Menlo, Consolas, monospace	tabular	0
+digits	log	10px "DejaVu Sans Mono", Menlo, Consolas, monospace	tabular	0
+digits	log	12px "DejaVu Sans Mono", Menlo, Consolas, monospace	tabular	0
+loop	log	none	no loop() step was marked
+first	log	none	no state.beat
+pressure	none	the game set no number state.margin in play
+steptime	3600	0.001	0.300
+frametime	60	0.5	3.8	60	0	0
+done	3600	play	stop	60.0	870
+measured	1280x720
+text	play	canvas	145,461,183,479	28.3	4.09	inside	早点
+text	play	canvas	616,503,649,519	25.5	2.42	inside	阿强
+text	play	canvas	641,382,660,395	25.5	14.51	inside	×1
+text	play	canvas	641,410,660,423	25.5	14.51	inside	×1
+text	play	canvas	673,410,685,423	19.8	4.70	inside	送
+text	play	canvas	487,502,521,519	25.5	2.42	inside	老陈
+text	play	canvas	513,382,532,395	25.5	14.51	inside	×1
+text	play	canvas	513,410,532,423	25.5	14.51	inside	×1
+text	play	canvas	545,410,557,423	19.8	4.70	inside	送
+text	play	canvas	865,20,936,46	39.6	12.63	inside	账 本
+text	play	canvas	1184,26,1251,43	25.5	4.91	inside	第 1 天
+text	play	canvas	861,68,903,88	31.1	4.91	inside	收入
+text	play	canvas	1160,69,1251,86	31.1	4.29	inside	+¥46.50
+text	play	canvas	861,100,903,120	31.1	4.91	inside	成本
+text	play	canvas	1160,101,1251,118	31.1	5.22	inside	−¥20.00
+text	play	canvas	861,132,902,152	31.1	4.91	inside	毛利
+text	play	canvas	1160,133,1251,150	31.1	12.63	inside	+¥26.50
+text	play	canvas	861,164,903,184	31.1	4.91	inside	剩货
+text	play	canvas	1205,164,1251,184	31.1	4.91	inside	0 份
+text	play	canvas	861,213,995,231	28.3	12.63	inside	小周：蛋肠 ×1
+text	play	canvas	1181,214,1251,229	28.3	4.29	inside	+¥4.50
+text	play	canvas	861,239,1006,257	28.3	12.63	inside	小周：豆浆（送）
+text	play	canvas	1240,248,1252,250	28.3	4.91	inside	—
+text	play	canvas	861,265,995,283	28.3	12.63	inside	小周：肉肠 ×1
+text	play	canvas	1181,266,1251,281	28.3	4.29	inside	+¥6.50
+text	play	canvas	861,291,997,309	28.3	12.63	inside	小周等不及走了
+text	play	canvas	1240,300,1252,302	28.3	4.91	inside	—
+text	play	canvas	862,317,997,335	28.3	12.63	inside	阿芳等不及走了
+text	play	canvas	1240,326,1252,328	28.3	4.91	inside	—
+text	play	canvas	861,343,997,361	28.3	12.63	inside	娟姐等不及走了
+text	play	canvas	1240,352,1252,354	28.3	4.91	inside	—
+text	play	canvas	861,369,997,387	28.3	12.63	inside	小周等不及走了
+text	play	canvas	1240,378,1252,380	28.3	4.91	inside	—
+text	play	canvas	861,592,1013,612	31.1	12.63	inside	今日肠粉 9/10
+text	play	canvas	863,561,899,579	28.3	4.91	inside	口碑
+text	play	canvas	1058,563,1087,577	25.5	12.63	inside	1.8
+text	play	canvas	861,625,1146,643	28.3	4.91	inside	房租 第3天 ¥70.00（还有2天）
+text	play	canvas	33,23,180,45	34.0	6.25	inside	手头 ¥61.50
+text	play	canvas	33,61,163,79	28.3	3.67	inside	第 1 天 · 晴
+text	play	canvas	88,667,149,684	28.3	11.30	inside	1 蛋肠
+text	play	canvas	227,666,289,684	28.3	11.30	inside	2 肉肠
+text	play	canvas	424,667,548,684	25.5	11.30	inside	豆浆自动随单送
+text	play	canvas	33,149,680,168	28.3	4.01	inside	定价、备货，然后开门。一单里可能同时有蛋肠、肉肠和豆浆，都要出完。
+screen	3600	play	b71665a	drawn
+uncaught	0
+shot	/Users/lespark/项目/simulated-experience-game/production/qa/evidence/grow-zaodian/reference.png	97967
