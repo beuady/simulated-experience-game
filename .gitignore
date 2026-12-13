@@ -180,6 +180,7 @@ $RECYCLE.BIN/
 .omc/
 
 # === Web: Vite, Vitest and Playwright output ===
+test-results/
 dist-single/
 .vitest/
-/playwright-report/
+playwright-report/
