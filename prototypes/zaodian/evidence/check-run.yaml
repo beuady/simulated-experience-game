@@ -1,0 +1,107 @@
+# The one-shot's small check (check-run/1).
+# Written by one-shot-check.sh --record: the results are /prototype's reading of
+# evidence/self-check.tsv; never edited by hand.
+kind: check-run/1
+engine: web
+browser: "HeadlessChrome/158.0.0.0"
+time: "2026-12-13 21:03:27"
+checks:
+  - id: boots
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: shot
+    result: pass
+    evidence:
+      - "evidence/play.png"
+  - id: outlines
+    result: pass
+    evidence:
+      - "evidence/figures.png"
+  - id: brief-words
+    result: pass
+    evidence:
+      - "evidence/brief-words.tsv"
+  - id: emoji
+    result: pass
+    evidence:
+      - "evidence/self-check.tsv"
+  - id: nearest-game
+    result: pass
+    evidence:
+      - "evidence/nearest-game.txt"
+brief_checklist:
+  - id: L1
+    result: pass
+    evidence: "evidence/play.png"
+    item: "**Look:** 2D 低分辨率像素，横屏。蓝灰的清晨街道作底，暖橙与暖白只给食物和人与人；天亮时街上的窗口一盏盏亮起来。账本是一页米白纸、墨字，成交时按下一枚朱红印章。角色是画出来的像素人物，不用 emoji 或纯圆圈。*(inferred (strong))*"
+  - id: L2
+    result: pass
+    evidence: "evidence/play.png"
+    item: "**References:** 开罗系列（简单目标与成长爽感）、*Cart Life*（薄利经营的生活感）、《大富翁》（意外事件的变数）。"
+  - id: L3
+    result: pass
+    evidence: "index.html:28"
+    item: "**View:** 2D · **Camera:** 固定一屏小店（static），不移动、不缩放。*(provisional)*"
+  - id: F1
+    result: pass
+    evidence: "index.html:331"
+    item: "3 天日循环：开张前菜单/定价/备料 → 营业出餐 → 收摊对账 → 第 3 天房租；屏幕上同时有今日目标与房租倒计时"
+  - id: F2
+    result: pass
+    evidence: "evidence/play.png"
+    item: "账本：同屏显示收入、成本、毛利、剩货，逐笔更新"
+  - id: F3
+    result: pass
+    evidence: "config.js:16"
+    item: "2 个早餐品项（豆浆、包子），各有成本与售价 *(provisional)*"
+  - id: F4
+    result: pass
+    evidence: "index.html:253"
+    item: "2 个街坊，其中 1 个有\"具体、会回来、看得见\"的记忆闭环 *(provisional)*"
+  - id: F5
+    result: pass
+    evidence: "index.html:215"
+    item: "随机事件：天气、菜价、幸运事件"
+  - id: F6
+    result: pass
+    evidence: "index.html:347"
+    item: "新手保护：钱花光时随机发钱或幸运事件，最多 2 次"
+  - id: F7
+    result: pass
+    evidence: "index.html:651"
+    item: "结局回读：结尾列出\"第几天做了什么，所以今天是这个样子\""
+  - id: S1
+    result: pass
+    evidence: "index.html:559"
+    item: "账本 · in the slice"
+  - id: S2
+    result: pass
+    evidence: "index.html:253"
+    item: "街坊记忆 · thin stand-in（1 个完整闭环，另 1 个最简记忆）"
+  - id: S3
+    result: pass
+    evidence: "index.html:215"
+    item: "随机事件 · in the slice"
+  - id: S4
+    result: pass
+    evidence: "index.html:347"
+    item: "新手保护 · in the slice"
+  - id: S5
+    result: pass
+    evidence: "index.html:651"
+    item: "结局推导 · thin stand-in（3 天小结局 + 回读）"
+  - id: M1
+    result: pass
+    evidence: "evidence/play.png"
+    item: "街上还黑着，店里亮一盏灯。第一天只有两样早餐——你给豆浆和包子定价、决定备多少，开门。第一个客人走进来，点单、付钱；金币从客人身上跳出来，账本立刻多一行\"收入 +6 / 成本 −2\"。他坐下吃，街角第一扇窗亮起来。三十秒后你就明白：每卖出一份，账上多了多少，剩货要扣多少。第一天的目标是卖出 10 份，屏幕角落的数字一点点接近。*(inferred (strong))*"
+  - id: C1
+    result: pass
+    evidence: "index.html:347"
+    item: "第 2 天开始有波动：下雨让客流变少、菜价上涨、某个熟客没来。第 3 天房东来收租——账上要凑够房租。钱花光时，随机触发一次\"新手保护\"：发一笔小钱或一个幸运事件，最多两次；两次用完后再次亏空，这一局就提前结束，走进一个结局。完整版之后会加入更多品项、更多街坊和 7 天循环。"
+measures:
+  - id: step-time
+    value: 2.800
+    unit: ms
+    by: browser
+    detail: "mean 0.019 ms, slowest 2.800 ms, 190 steps"

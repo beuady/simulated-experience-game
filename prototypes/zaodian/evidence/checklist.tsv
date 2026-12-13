@@ -1,0 +1,17 @@
+L1	pass	evidence/play.png	像素街道、暖灯、米白账本纸、朱红印章，角色都是画出来的
+L2	pass	evidence/play.png	开罗式的每日目标与账本在画面上，薄利与事件在数值里
+L3	pass	index.html:28	640×360 固定一屏，没有平移或缩放
+F1	pass	index.html:331	开张、营业、收摊，第 3 天交房租
+F2	pass	evidence/play.png	右侧账本同屏显示收入、成本、毛利、剩货，逐笔更新
+F3	pass	config.js:16	豆浆和包子两品项，各有成本与售价
+F4	pass	index.html:253	王阿姨三天记忆闭环；小李赊账次日还钱
+F5	pass	index.html:215	下雨与菜价按日改变条件，小费和幸运事件随机触发
+F6	pass	index.html:347	钱不够时随机发钱或幸运事件，最多 2 次
+F7	pass	index.html:651	结局屏按 state.log 列出“第几天做了什么”
+S1	pass	index.html:559	账本常驻右侧，交易逐笔写入
+S2	pass	index.html:253	王阿姨完整闭环，小李最简记忆
+S3	pass	index.html:215	事件改变客流与成本条件
+S4	pass	index.html:347	新手保护在房租不足时触发
+S5	pass	index.html:651	账/街/自己三轴结局加回读
+M1	pass	evidence/play.png	第一天两品项、目标 10 份，金币浮字与账本行
+C1	pass	index.html:347	第 2 天雨、菜价、老陈没来；第 3 天房租；保护两次
