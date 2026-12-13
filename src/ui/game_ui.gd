@@ -808,7 +808,11 @@ func show_toast(text: String) -> void:
 	toast_panel.modulate.a = 1.0
 	if toast_tween != null and toast_tween.is_valid():
 		toast_tween.kill()
+	# --speed 也缩放 toast 停留时长，与 main.gd 的出餐/耐心缩放保持同一倍率。
+	var spd := 1.0
+	if main != null and main.get("sim_speed") != null:
+		spd = maxf(0.1, float(main.get("sim_speed")))
 	toast_tween = create_tween()
-	toast_tween.tween_interval(1.6)
-	toast_tween.tween_property(toast_panel, "modulate:a", 0.0, 0.2)
+	toast_tween.tween_interval(1.6 / spd)
+	toast_tween.tween_property(toast_panel, "modulate:a", 0.0, 0.2 / spd)
 	toast_tween.tween_callback(func(): toast_panel.visible = false)

@@ -2,6 +2,14 @@ extends Node2D
 ## 早点 — Godot 竖切片：备货 → 出餐 → 收摊 → 交租。数值取自 data/balance.json。
 ## 玩法与 prototypes/zaodian 同步：蛋/肉两种原料，蛋肉肠同时消耗各一份；
 ## 每天一个事件、一个附加目标；四个街坊各有记忆。
+##
+## 启动参数（都不传时与旧版行为一致）：
+##   --balance=<path>  数值覆盖表（相对 res:// 或绝对路径），默认 res://data/balance.json
+##   --seed=<n>        随机种子，默认 1
+##   --speed=<倍率>    缩放出餐间隔/耐心/toast，不缩放按键判定，默认 1
+##   --state=<名>      prep|service|settle|choice|zhou|ending，直接摆到某个界面
+##   --shot=<path>     渲染两帧后保存 PNG 并退出；常与 --state= 配合
+##   --winsize=WxH     窗口尺寸
 
 enum Phase { TITLE, NAME, PREP, SERVICE, SETTLE, ENDING }
 
@@ -90,21 +98,111 @@ var zhou_paid := false
 var student_met := false
 var choice: Dictionary = {}
 
+# ---- Launch parameters (P0: variant testing) ------------------------------------------
+# --balance=<path>  覆盖数值表（相对 res:// 或绝对路径；默认 res://data/balance.json）
+# --seed=<n>        随机种子（默认 1，保持旧行为）
+# --speed=<倍率>    只缩放出餐间隔、耐心、toast 时长；按键判定不缩放（默认 1）
+# --shot=<path>     渲染若干帧后保存 PNG 并退出（配合 --state= 截图）
+const DEFAULT_BALANCE_PATH := "res://data/balance.json"
+const SHOT_SIZE := Vector2i(1280, 720)
+
+var balance_path := DEFAULT_BALANCE_PATH
+var run_seed := 1
+var sim_speed := 1.0
+var shot_path := ""
+var winsize_given := false
+
 func _ready() -> void:
-	rng.seed = 1
-	var txt := FileAccess.get_file_as_string("res://data/balance.json")
-	var parsed = JSON.parse_string(txt)
-	if parsed is Dictionary:
-		balance = parsed
+	var args := OS.get_cmdline_user_args()
+	_apply_launch_args(args)
+	if not _load_balance():
+		get_tree().quit(1)
+		return
 	font = SystemFont.new()
 	font.font_names = PackedStringArray(["PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC"])
 	_start_music()
 	_load_sfx()
 	reset_run()
-	for a in OS.get_cmdline_user_args():
+	_apply_state_args(args)
+	if shot_path != "":
+		_force_shot_window()
+	ui = GameUI.new()
+	add_child(ui)
+	ui.build(self)
+	ui.refresh()
+	if shot_path != "":
+		_prepare_shot_state()
+		_capture_shot()
+
+func _apply_launch_args(args: PackedStringArray) -> void:
+	for a in args:
+		if a.begins_with("--balance="):
+			balance_path = a.substr(10).strip_edges()
+		elif a.begins_with("--seed="):
+			run_seed = int(a.substr(7).strip_edges())
+		elif a.begins_with("--speed="):
+			sim_speed = float(a.substr(8).strip_edges())
+		elif a.begins_with("--shot="):
+			shot_path = a.substr(7).strip_edges()
+	if balance_path == "":
+		balance_path = DEFAULT_BALANCE_PATH
+	if sim_speed <= 0.0:
+		sim_speed = 1.0
+
+func _resolve_asset_path(path: String) -> String:
+	if path.begins_with("res://") or path.begins_with("user://") or path.is_absolute_path():
+		return path
+	return "res://" + path
+
+func _read_json_dict(path: String) -> Dictionary:
+	if not FileAccess.file_exists(path):
+		push_error("[balance] 读不到文件：%s" % path)
+		return {}
+	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
+	if not (parsed is Dictionary):
+		push_error("[balance] 不是 JSON 对象：%s" % path)
+		return {}
+	return parsed
+
+func _load_balance() -> bool:
+	var base := _read_json_dict(DEFAULT_BALANCE_PATH)
+	if base.is_empty():
+		return false
+	var merged: Dictionary = base.duplicate()
+	if _resolve_asset_path(balance_path) != DEFAULT_BALANCE_PATH:
+		var path := _resolve_asset_path(balance_path)
+		if not FileAccess.file_exists(path):
+			push_error("[balance] --balance 文件不存在：%s" % path)
+			return false
+		var ov := _read_json_dict(path)
+		if ov.is_empty():
+			return false
+		var missing: Array = []
+		for k in ov:
+			if not base.has(k):
+				push_warning("[balance] 未知键 %s（默认表里没有，可能拼错）" % k)
+			merged[k] = ov[k]
+		for k in base:
+			if not ov.has(k):
+				missing.append(k)
+		if not missing.is_empty():
+			push_warning("[balance] 覆盖表缺少 %d 键，沿用默认值：%s" % [missing.size(), ",".join(missing)])
+		balance = merged
+		var keys := merged.keys()
+		keys.sort()
+		print("[balance] %s · 覆盖 %d 键 · 生效 %d 键：%s" % [path, ov.size(), merged.size(), ",".join(keys)])
+	else:
+		balance = merged
+		print("[balance] %s · 生效 %d 键" % [DEFAULT_BALANCE_PATH, merged.size()])
+	print("[launch] seed=%d speed=%.2f%s" % [run_seed, sim_speed, (" shot=%s" % shot_path) if shot_path != "" else ""])
+	return true
+
+func _apply_state_args(args: PackedStringArray) -> void:
+	for a in args:
 		if a.begins_with("--winsize="):
 			var wh := a.substr(10).split("x")
 			if wh.size() == 2:
+				winsize_given = true
 				get_window().mode = Window.MODE_WINDOWED
 				get_window().size = Vector2i(int(wh[0]), int(wh[1]))
 		elif a == "--state=prep":
@@ -129,10 +227,46 @@ func _ready() -> void:
 				["接单（最多 5 份蛋肉肠）", "不接，按原价零卖"], {})
 			if a == "--state=zhou":
 				_choose(0)
-	ui = GameUI.new()
-	add_child(ui)
-	ui.build(self)
-	ui.refresh()
+
+func _force_shot_window() -> void:
+	if winsize_given:
+		return
+	# UI 的缩放补偿按“窗口像素 / 屏幕缩放”判断大小（见 game_ui._sync_scale）。
+	# 要拿到 1280x720 逻辑布局，窗口像素必须是 SHOT_SIZE × 屏幕缩放。
+	var win := get_window()
+	win.mode = Window.MODE_WINDOWED
+	var factor := maxi(1, int(DisplayServer.screen_get_scale()))
+	win.size = SHOT_SIZE * factor
+
+func _prepare_shot_state() -> void:
+	# 截图给营业界面一点确定性铺垫：固定推进 4.3 秒（gap=2.0 时会有 2 位客人）。
+	if phase != Phase.SERVICE:
+		return
+	for i in range(43):
+		if phase != Phase.SERVICE:
+			break
+		_service_update(0.1)
+
+func _capture_shot() -> void:
+	# 等窗口尺寸落定、UI 布局生效，再等渲染完成，最后读回帧缓冲。
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await RenderingServer.frame_post_draw
+	var img := get_viewport().get_texture().get_image()
+	# Retina 下帧缓冲是逻辑尺寸 × 屏幕缩放；统一缩回 SHOT_SIZE 保证 golden 可比。
+	if img.get_size() != SHOT_SIZE:
+		img.resize(SHOT_SIZE.x, SHOT_SIZE.y, Image.INTERPOLATE_LANCZOS)
+	var dir := shot_path.get_base_dir()
+	if dir != "":
+		DirAccess.make_dir_recursive_absolute(dir)
+	var err := img.save_png(shot_path)
+	if err == OK:
+		print("[shot] %s %dx%d（窗口 %s）" % [shot_path, img.get_width(), img.get_height(), get_window().size])
+		get_tree().quit(0)
+	else:
+		push_error("[shot] 保存失败 %s（错误 %d）" % [shot_path, err])
+		get_tree().quit(1)
 
 func _sync_ui() -> void:
 	if ui:
@@ -194,7 +328,7 @@ func _b_fen(key: String, def: float) -> int:
 	return int(round(_b(key, def) * 100.0))
 
 func reset_run() -> void:
-	rng.seed = 1
+	rng.seed = run_seed
 	day = 1
 	money = _b_fen("start_money", 45.0)
 	egg_price = _b_fen("egg_price", 5.0)
@@ -493,11 +627,14 @@ func _build_customers() -> void:
 
 func _process(delta: float) -> void:
 	t += delta
+	var scaled := delta * sim_speed
 	if flash_t > 0.0:
-		flash_t -= delta
+		flash_t -= scaled
 	var portrait := get_window().size.x < get_window().size.y
-	if phase == Phase.SERVICE and choice.is_empty() and not portrait:
-		_service_update(delta)
+	# --shot 时冻结营业推进：截图的姿态由 _prepare_shot_state() 确定性摆好，
+	# 避免多等一两帧导致耐心条/队列随帧率漂移（只影响截图，不影响正常游玩）。
+	if phase == Phase.SERVICE and choice.is_empty() and not portrait and shot_path == "":
+		_service_update(scaled)
 	queue_redraw()
 
 func _service_update(delta: float) -> void:
