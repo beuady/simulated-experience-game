@@ -187,8 +187,8 @@ function openShop(): void {
   if (cost > state.money) { flash('钱不够备货。'); return; }
   state.money -= cost; state.cost += cost;
   guardMoney('open');
-  note('open', { cost, money: state.money, price: (state as Loose).rollPrice, day: state.day });
-  addLine(`备料 ${(state as Loose).stockRoll} 份肠粉 / ${state.stockSoy} 份豆浆`, -cost);
+  note('open', { cost, money: state.money, price: state.eggPrice, day: state.day });
+  addLine(`备料 蛋肠${state.stockEgg} 份 / 肉肠${state.stockMeat} 份 / 豆浆${state.stockSoy} 份`, -cost);
   if (state.day === 2) { log('第2天：老陈今天没来。'); addLine('老陈今天没来', 0); }
   buildCustomers();
   state.phase = 'service';
@@ -322,7 +322,7 @@ function choose(i: number): void {
   opt.fn();
 }
 function endService(): void {
-  state.leftover = state.stockSoy + (state as Loose).stockRoll;
+  state.leftover = state.stockEgg + state.stockMeat + state.stockSoy;
   if (state.leftover > 0) addLine(`剩货 ${state.leftover} 份`, 0);
   state.phase = 'settle';
   toneWarm();
@@ -890,7 +890,7 @@ function tick(): void {
 }
 function drawDebug(): void {
   if (params.get('debug') !== '1') return;
-  const lines = [`money=${state.money} income=${state.income} cost=${state.cost} rollPrice=${(state as Loose).rollPrice} stock=${(state as Loose).stockRoll}/${state.stockSoy} phase=${state.phase}`];
+  const lines = [`money=${state.money} income=${state.income} cost=${state.cost} egg=${state.eggPrice} meat=${state.meatPrice} stock=${state.stockEgg}/${state.stockMeat}/${state.stockSoy} phase=${state.phase}`];
   for (const e of events.slice(-5)) {
     let s; try { s = JSON.stringify(e); } catch (_) { s = String(e); }
     lines.push(s.slice(0, 90));
