@@ -32,8 +32,12 @@ const NAMES := ["老陈", "阿芳", "小周", "老赵", "大叔", "小吴", "阿
 var balance: Dictionary = {}
 var font: SystemFont
 var rng := RandomNumberGenerator.new()
-var name_edit: LineEdit
+var ui: GameUI
 var music: AudioStreamPlayer
+var sfx_players: Array[AudioStreamPlayer] = []
+var sfx_streams: Dictionary = {}
+var sfx_i := 0
+var muted := false
 
 var phase: int = Phase.TITLE
 var shop_name := "早点"
@@ -94,15 +98,8 @@ func _ready() -> void:
 		balance = parsed
 	font = SystemFont.new()
 	font.font_names = PackedStringArray(["PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC"])
-	name_edit = LineEdit.new()
-	name_edit.size = Vector2(520, 64)
-	name_edit.position = Vector2(380, 330)
-	name_edit.add_theme_font_override("font", font)
-	name_edit.add_theme_font_size_override("font_size", 30)
-	name_edit.visible = false
-	name_edit.text_submitted.connect(_on_name_submitted)
-	add_child(name_edit)
 	_start_music()
+	_load_sfx()
 	reset_run()
 	for a in OS.get_cmdline_user_args():
 		if a == "--state=prep":
@@ -110,6 +107,10 @@ func _ready() -> void:
 		elif a == "--state=service":
 			phase = Phase.PREP
 			_open_shop()
+		elif a == "--state=settle":
+			phase = Phase.PREP
+			_open_shop()
+			phase = Phase.SETTLE
 		elif a == "--state=ending":
 			phase = Phase.ENDING
 			rent_paid = true
@@ -123,6 +124,14 @@ func _ready() -> void:
 				["接单（最多 5 份蛋肉肠）", "不接，按原价零卖"], {})
 			if a == "--state=zhou":
 				_choose(0)
+	ui = GameUI.new()
+	add_child(ui)
+	ui.build(self)
+	ui.refresh()
+
+func _sync_ui() -> void:
+	if ui:
+		ui.refresh()
 
 func _start_music() -> void:
 	var stream := ResourceLoader.load("res://assets/audio/morning_loop.wav", "", ResourceLoader.CACHE_MODE_IGNORE) as AudioStreamWAV
@@ -144,12 +153,34 @@ func _exit_tree() -> void:
 		music.stream = null
 
 func _toggle_music() -> void:
-	if music == null:
+	muted = not muted
+	AudioServer.set_bus_mute(0, muted)
+
+func _load_sfx() -> void:
+	for name in ["open", "coin", "goal", "leave", "tick", "settle", "protect"]:
+		var path := "res://assets/audio/sfx/%s.wav" % name
+		var st := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as AudioStreamWAV
+		if st == null:
+			push_warning("音效未加载：%s" % path)
+		else:
+			sfx_streams[name] = st
+	var vol := linear_to_db(clampf(_b("sfx_volume", 0.7), 0.001, 1.0))
+	for i in range(6):
+		var p := AudioStreamPlayer.new()
+		p.volume_db = vol
+		add_child(p)
+		sfx_players.append(p)
+
+func _sfx(name: String) -> void:
+	if muted or sfx_players.is_empty():
 		return
-	if music.playing:
-		music.stop()
-	else:
-		music.play()
+	var st = sfx_streams.get(name)
+	if st == null:
+		return
+	var p: AudioStreamPlayer = sfx_players[sfx_i]
+	sfx_i = (sfx_i + 1) % sfx_players.size()
+	p.stream = st
+	p.play()
 
 func _b(key: String, def: float) -> float:
 	return float(balance.get(key, def))
@@ -188,6 +219,7 @@ func reset_run() -> void:
 	choice = {}
 	_prepare_day()
 	phase = Phase.TITLE
+	_sync_ui()
 
 # ---- Events and daily goals --------------------------------------------------------------
 
@@ -265,21 +297,19 @@ func _prepare_day() -> void:
 	stock_egg = int(balance.get("start_stock_egg", 8)) if day == 1 else 0
 	stock_meat = int(balance.get("start_stock_meat", 6)) if day == 1 else 0
 	prep_field = 0
+	_sync_ui()
 
 func _to_name() -> void:
 	phase = Phase.NAME
-	name_edit.visible = true
-	name_edit.text = ""
-	name_edit.placeholder_text = "早点"
-	name_edit.grab_focus()
+	_sync_ui()
 
 func _on_name_submitted(text: String) -> void:
 	shop_name = text.strip_edges()
 	if shop_name == "":
 		shop_name = "早点"
-	name_edit.visible = false
 	phase = Phase.PREP
 	_flash("「%s」开张了。" % shop_name)
+	_sync_ui()
 
 # ---- Prep: five fields, two raw ingredients ----------------------------------------------
 
@@ -310,6 +340,7 @@ func _adjust_field(i: int, dir: int) -> void:
 			_flash("手上的钱不够备这么多。")
 	else:
 		set(k, v)
+	_sync_ui()
 
 func _unit_cost(kind: String) -> int:
 	var base := _b("egg_cost", 1.2) if kind == "egg" else _b("meat_cost", 2.2)
@@ -371,8 +402,10 @@ func _open_shop() -> void:
 		story_log.append("第%d天：运气不错，白得 %s。" % [day, _yuan(bon)])
 		_flash("彩票中了 %s。" % _yuan(bon))
 	_build_customers()
+	_sfx("open")
 	phase = Phase.SERVICE
 	spawn_t = 0.35
+	_sync_ui()
 
 func _put_kind(arr: Array, i: int, kind: String) -> void:
 	if i >= 0 and i < arr.size():
@@ -450,7 +483,8 @@ func _process(delta: float) -> void:
 	t += delta
 	if flash_t > 0.0:
 		flash_t -= delta
-	if phase == Phase.SERVICE and choice.is_empty():
+	var portrait := get_window().size.x < get_window().size.y
+	if phase == Phase.SERVICE and choice.is_empty() and not portrait:
 		_service_update(delta)
 	queue_redraw()
 
@@ -468,7 +502,9 @@ func _service_update(delta: float) -> void:
 			_line("%s等不及走了" % front["name"], 0)
 			story_log.append("第%d天：%s没等到，走了。" % [day, front["name"]])
 			rep = maxf(0.0, rep - 0.4)
+			_sfx("leave")
 			queue.pop_front()
+			_sync_ui()
 	if arrivals.is_empty() and queue.is_empty():
 		_end_service()
 
@@ -480,6 +516,7 @@ func _spawn_next() -> void:
 		zhou_asked = true
 		_open_choice("zhou", "工地老周：今天赶工，要 5 份蛋肉肠，批发价每份便宜 ¥1，行吗？",
 			["接单（最多 5 份蛋肉肠）", "不接，按原价零卖"], c)
+		_sync_ui()
 		return
 	if String(c["kind"]) == "li" and credit_given and not credit_returned and day == 3:
 		credit_returned = true
@@ -493,10 +530,16 @@ func _spawn_next() -> void:
 
 func _open_choice(kind: String, text: String, options: Array, customer: Dictionary = {}) -> void:
 	choice = {"kind": kind, "text": text, "options": options, "sel": 0, "customer": customer}
+	_sfx("tick")
 
 func _choose(i: int) -> void:
+	_choose_impl(i)
+	_sync_ui()
+
+func _choose_impl(i: int) -> void:
 	if choice.is_empty():
 		return
+	_sfx("tick")
 	var kind: String = String(choice.get("kind", ""))
 	match kind:
 		"wang":
@@ -554,6 +597,10 @@ func _choose(i: int) -> void:
 	choice = {}
 
 func _serve(kind: String) -> void:
+	_serve_impl(kind)
+	_sync_ui()
+
+func _serve_impl(kind: String) -> void:
 	if phase != Phase.SERVICE or not choice.is_empty() or queue.is_empty():
 		return
 	var c: Dictionary = queue[0]
@@ -569,6 +616,7 @@ func _serve(kind: String) -> void:
 	if short_egg or short_meat:
 		stockouts += 1
 		rep = maxf(0.0, rep - _b("out_of_stock_rep", 0.3))
+		_sfx("leave")
 		var what := "蛋和肉" if (short_egg and short_meat) else ("蛋" if short_egg else "肉")
 		story_log.append("第%d天：%s要的%s做不出来（%s不够），走了。" % [day, c["name"], _item_name(kind), what])
 		_line("%s：断货，走了" % c["name"], 0)
@@ -584,6 +632,7 @@ func _serve(kind: String) -> void:
 	money += price
 	income += price
 	sold += 1
+	_sfx("coin")
 	if kind == "egg":
 		sold_egg += 1
 	elif kind == "meat":
@@ -595,6 +644,7 @@ func _serve(kind: String) -> void:
 	if not goal_done and sold >= target:
 		goal_done = true
 		_flash("今日目标达成。")
+		_sfx("goal")
 	var rolls_done := int(serv["egg"]) >= int(order["egg"]) and int(serv["meat"]) >= int(order["meat"]) and int(serv["mixed"]) >= int(order["mixed"])
 	if not rolls_done:
 		return
@@ -642,13 +692,16 @@ func _end_service() -> void:
 					story_log.append("第%d天：剩货只有 %d 份，房东减了 %s。" % [day, leftover, _yuan(rent_cut)])
 		else:
 			story_log.append("第%d天：附加目标「%s」没达成。" % [day, bonus.get("text", "")])
+	_sfx("settle")
 	phase = Phase.SETTLE
+	_sync_ui()
 
 func _after_settle() -> void:
 	if day < int(balance.get("days", 3)):
 		day += 1
 		_prepare_day()
 		phase = Phase.PREP
+		_sync_ui()
 		return
 	var rent := maxi(0, _b_fen("rent", 70.0) - rent_cut)
 	if money >= rent:
@@ -659,12 +712,14 @@ func _after_settle() -> void:
 	else:
 		story_log.append("第%d天：房租还差 %s。" % [day, _yuan(rent - money)])
 		_protection(rent)
+	_sync_ui()
 
 func _protection(rent: int) -> void:
 	if protection >= 2:
 		_finish()
 		return
 	protection += 1
+	_sfx("protect")
 	var grant := rng.randf() < _b("protect_chance", 0.5)
 	var cap := _b_fen("protect_grant", 18.0) if grant else _b_fen("protect_lucky", 20.0)
 	var shortfall := maxi(0, rent - money)
@@ -680,6 +735,7 @@ func _protection(rent: int) -> void:
 		_protection(rent)
 	else:
 		_finish()
+	_sync_ui()
 
 func _finish() -> void:
 	if rent_paid and memory_gift:
@@ -689,6 +745,7 @@ func _finish() -> void:
 	else:
 		ending = "fold"
 	phase = Phase.ENDING
+	_sync_ui()
 
 func _line(text: String, amt: int) -> void:
 	day_lines.append({"text": text, "amt": amt})
@@ -696,6 +753,8 @@ func _line(text: String, amt: int) -> void:
 func _flash(text: String) -> void:
 	flash = text
 	flash_t = 2.4
+	if ui:
+		ui.show_toast(text)
 
 func _yuan(fen: int) -> String:
 	return "¥%.2f" % (float(fen) / 100.0)
@@ -708,6 +767,8 @@ func _item_name(kind: String) -> String:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if not (event is InputEventKey) or not event.pressed or event.echo:
+		return
+	if get_window().size.x < get_window().size.y:
 		return
 	var k: int = event.keycode
 	if k == KEY_M:
@@ -811,24 +872,14 @@ func _draw() -> void:
 			_draw_name()
 		Phase.PREP:
 			_draw_street(false)
-			_draw_ledger_prep()
-			_draw_hud()
 		Phase.SERVICE:
 			_draw_street(false)
 			_draw_customers()
-			_draw_ledger_day()
-			_draw_hud()
-			_draw_service_keys()
 		Phase.SETTLE:
 			_draw_street(true)
-			_draw_ledger_day()
-			_draw_settle()
 		Phase.ENDING:
 			_draw_street(true)
 			_draw_ending()
-	if not choice.is_empty():
-		_draw_choice()
-	_draw_flash()
 
 func _draw_street(dim: bool) -> void:
 	draw_rect(Rect2(0, 0, W, 440), C_SKY)
@@ -935,161 +986,19 @@ func _draw_person(x: float, gy: float, kind: String) -> void:
 		_:
 			draw_rect(Rect2(x - 16, gy - 82, 32, 10), Color("#2a241c"))
 
-func _draw_ledger_prep() -> void:
-	draw_rect(Rect2(840, 0, 440, 720), C_PAPER)
-	draw_rect(Rect2(840, 0, 6, 720), C_PAPER2)
-	_text(Vector2(864, 46), shop_name, 28, C_INK)
-	_text(Vector2(1250, 42), "第 %d 天" % day, 18, C_INK_SOFT, HORIZONTAL_ALIGNMENT_RIGHT)
-	var ev_name := String(morning_event.get("name", "晴"))
-	var ev_note := String(morning_event.get("note", "寻常的一天"))
-	var risky := cost_mul > 1.0 or float(morning_event.get("cust", 1.0)) < 1.0
-	_text(Vector2(864, 80), "%s · %s · 进价 ×%.1f" % [ev_name, ev_note, cost_mul], 18, C_SEAL if risky else C_INK_SOFT)
-	var mix_cost := _mixed_unit_cost()
-	_item_header(Vector2(864, 126), "蛋肠", _unit_cost("egg"), egg_price - _unit_cost("egg"), "1蛋")
-	_item_header(Vector2(864, 268), "肉肠", _unit_cost("meat"), meat_price - _unit_cost("meat"), "1肉")
-	_item_header(Vector2(864, 400), "蛋肉肠", mix_cost, mixed_price - mix_cost, "1蛋+1肉")
-	var ys := [166, 206, 308, 348, 440]
-	var fs := _fields()
-	for i in range(fs.size()):
-		var f: Dictionary = fs[i]
-		var y: int = ys[i]
-		if prep_field == i:
-			draw_rect(Rect2(848, y - 24, 424, 40), Color(0.78, 0.25, 0.16, 0.10))
-		_text(Vector2(864, y), f["label"], 20, C_INK)
-		var k: String = f["key"]
-		var vtext := ""
-		if k.ends_with("price"):
-			vtext = _yuan(int(get(k)))
-		else:
-			var unit := _unit_cost("egg") if k == "stock_egg" else _unit_cost("meat")
-			vtext = "%d 份 · %s" % [int(get(k)), _yuan(int(get(k)) * unit)]
-		_text(Vector2(1150, y), vtext, 20, C_INK, HORIZONTAL_ALIGNMENT_RIGHT)
-		_stepper(Vector2(1196, y - 22))
-	draw_rect(Rect2(864, 476, 368, 2), Color(0.16, 0.14, 0.11, 0.18))
-	_text(Vector2(864, 506), "备料成本 %s" % _yuan(_prep_cost()), 20, C_INK)
-	_text(Vector2(864, 538), "手上 %s" % _yuan(money), 20, C_INK)
-	_text(Vector2(864, 570), "今日目标 卖出 %d 份肠粉" % target, 20, C_INK)
-	_text(Vector2(864, 594), "附加目标：%s → %s" % [bonus.get("text", ""), bonus.get("reward", "")], 16, C_SEAL)
-	var drep := _price_rep_delta()
-	var dsign := "+" if drep >= 0.0 else "−"
-	_text(Vector2(864, 618), "客流 %d · 口碑 %.1f · 每单 %s%.2f" % [_forecast(), rep, dsign, absf(drep)], 18, C_SEAL if drep < 0.0 else C_INK)
-	var left_days := int(balance.get("days", 3)) - day
-	var rent := _b_fen("rent", 70.0)
-	var gap := maxi(0, rent - money)
-	var rtext := ""
-	if left_days > 0:
-		rtext = "房租 第 %d 天 %s（还差 %s）" % [int(balance.get("days", 3)), _yuan(rent), _yuan(gap)]
-	else:
-		rtext = "今天交房租 %s（%s）" % [_yuan(rent), "够交" if gap == 0 else "还差 %s" % _yuan(gap)]
-	_text(Vector2(864, 642), rtext, 18, C_SEAL if gap > 0 else C_INK_SOFT)
-	draw_rect(Rect2(864, 660, 368, 44), C_AWNING)
-	_text(Vector2(1048, 690), "开门（空格）", 22, C_PAPER, HORIZONTAL_ALIGNMENT_CENTER)
 
-func _item_header(pos: Vector2, name: String, unit: int, margin: int, note: String) -> void:
-	_text(pos, name, 22, C_INK)
-	_text(Vector2(1250, pos.y), "成本 %s · %s · 赚 %s" % [_yuan(unit), note, _yuan(margin)], 16, C_SEAL if margin < 0 else C_INK_SOFT, HORIZONTAL_ALIGNMENT_RIGHT)
 
-func _stepper(pos: Vector2) -> void:
-	draw_rect(Rect2(pos.x, pos.y, 52, 32), Color(0.95, 0.91, 0.84, 0.55))
-	draw_rect(Rect2(pos.x, pos.y, 52, 32), Color(0.16, 0.14, 0.11, 0.45), false, 1.0)
-	_text(Vector2(pos.x + 12, pos.y + 24), "−", 22, C_INK)
-	_text(Vector2(pos.x + 40, pos.y + 24), "+", 22, C_INK)
 
-func _draw_ledger_day() -> void:
-	draw_rect(Rect2(840, 0, 440, 720), C_PAPER)
-	draw_rect(Rect2(840, 0, 6, 720), C_PAPER2)
-	_text(Vector2(864, 46), "账 本", 28, C_INK)
-	_text(Vector2(1250, 42), "第 %d 天" % day, 18, C_INK_SOFT, HORIZONTAL_ALIGNMENT_RIGHT)
-	_text(Vector2(864, 80), "%s · %s" % [morning_event.get("name", "晴"), morning_event.get("note", "")], 16, C_INK_SOFT)
-	var gross := income - cost
-	_ledger_row(114, "收入", "+" + _yuan(income), C_GOOD)
-	_ledger_row(150, "成本", "−" + _yuan(cost), C_SEAL)
-	_ledger_row(186, "毛利", _signed(gross), C_INK)
-	_ledger_row(222, "剩货", ("%d 份 · 白花 %s" % [leftover, _yuan(leftover_cost)]) if leftover > 0 else "0 份", C_SEAL if leftover > 0 else C_INK_SOFT)
-	draw_rect(Rect2(864, 252, 368, 2), Color(0.16, 0.14, 0.11, 0.18))
-	var start := maxi(0, day_lines.size() - 6)
-	var ly := 284
-	for i in range(start, day_lines.size()):
-		var L: Dictionary = day_lines[i]
-		_text(Vector2(864, ly), L["text"], 18, C_INK)
-		var amt := int(L["amt"])
-		var atext := "—" if amt == 0 else _signed(amt)
-		_text(Vector2(1250, ly), atext, 18, C_GOOD if amt > 0 else (C_SEAL if amt < 0 else C_INK_SOFT), HORIZONTAL_ALIGNMENT_RIGHT)
-		ly += 30
-	_text(Vector2(864, 512), "口碑", 20, C_INK_SOFT)
-	draw_rect(Rect2(920, 502, 120, 12), Color(0.16, 0.14, 0.11, 0.15))
-	draw_rect(Rect2(920, 502, 120.0 * rep / 5.0, 12), C_SEAL)
-	_text(Vector2(1056, 514), "%.1f" % rep, 18, C_INK)
-	_text(Vector2(864, 560), "今日肠粉 %d/%d · 蛋%d 肉%d 蛋肉%d" % [sold, target, sold_egg, sold_meat, sold_mixed], 18, C_INK)
-	var left_days := int(balance.get("days", 3)) - day
-	var rent := maxi(0, _b_fen("rent", 70.0) - rent_cut)
-	var rtext := "房租 第%d天 %s（还有%d天）" % [int(balance.get("days", 3)), _yuan(rent), left_days] if left_days > 0 else "今天交房租 %s" % _yuan(rent)
-	_text(Vector2(864, 598), rtext, 18, C_INK_SOFT)
-	if not bonus.is_empty():
-		_text(Vector2(864, 632), "附加目标：%s" % bonus.get("text", ""), 16, C_INK_SOFT)
 
-func _ledger_row(y: float, label: String, value: String, color: Color) -> void:
-	_text(Vector2(864, y), label, 20, C_INK_SOFT)
-	_text(Vector2(1250, y), value, 20, color, HORIZONTAL_ALIGNMENT_RIGHT)
 
-func _draw_hud() -> void:
-	_text(Vector2(32, 44), "手头 %s" % _yuan(money), 26, C_HUD)
-	_text(Vector2(32, 80), "第 %d 天 · %s" % [day, morning_event.get("name", "晴")], 20, C_HUD_SOFT)
-	_text(Vector2(32, 116), "在库 蛋%d · 肉%d" % [stock_egg, stock_meat], 20, C_HUD_SOFT)
-	if phase == Phase.PREP and day == 1:
-		_text(Vector2(32, 164), "备太多会剩，备太少会断货赶走客人。", 16, C_HUD_SOFT)
 
-func _draw_service_keys() -> void:
-	draw_rect(Rect2(60, 648, 128, 44), Color(0.07, 0.10, 0.15, 0.82))
-	_text(Vector2(124, 678), "1 蛋肠", 20, C_CREAM, HORIZONTAL_ALIGNMENT_CENTER)
-	draw_rect(Rect2(200, 648, 128, 44), Color(0.07, 0.10, 0.15, 0.82))
-	_text(Vector2(264, 678), "2 肉肠", 20, C_CREAM, HORIZONTAL_ALIGNMENT_CENTER)
-	draw_rect(Rect2(340, 648, 160, 44), Color(0.07, 0.10, 0.15, 0.82))
-	_text(Vector2(420, 678), "3 蛋肉肠", 20, C_CREAM, HORIZONTAL_ALIGNMENT_CENTER)
 
-func _draw_choice() -> void:
-	draw_rect(Rect2(0, 0, W, H), Color(0.04, 0.07, 0.11, 0.62))
-	draw_rect(Rect2(200, 210, 880, 300), C_PAPER)
-	draw_rect(Rect2(200, 210, 880, 300), Color(0.16, 0.14, 0.11, 0.3), false, 2.0)
-	var lines := _wrap(String(choice.get("text", "")), 800.0, 26)
-	for i in range(mini(lines.size(), 3)):
-		_text(Vector2(640, 276 + i * 34), lines[i], 26, C_INK, HORIZONTAL_ALIGNMENT_CENTER)
-	var opts: Array = choice.get("options", [])
-	for i in range(opts.size()):
-		var y := 396 + i * 56
-		var hover := i == int(choice.get("sel", 0))
-		draw_rect(Rect2(260, y, 760, 44), Color(0.78, 0.25, 0.16, 0.12) if hover else Color(0.95, 0.91, 0.84, 0.55))
-		_text(Vector2(640, y + 30), "%d. %s" % [i + 1, opts[i]], 24, C_INK, HORIZONTAL_ALIGNMENT_CENTER)
 
-func _draw_settle() -> void:
-	draw_rect(Rect2(40, 56, 760, 592), C_PAPER)
-	draw_rect(Rect2(40, 56, 760, 592), Color(0.16, 0.14, 0.11, 0.3), false, 2.0)
-	_text(Vector2(80, 116), "第 %d 天 · 「%s」收摊" % [day, shop_name], 30, C_INK)
-	var y := 176
-	var row := func(label: String, value: String, col: Color) -> void:
-		_text(Vector2(80, y), label, 20, C_INK_SOFT)
-		_text(Vector2(760, y), value, 20, col, HORIZONTAL_ALIGNMENT_RIGHT)
-		y += 32
-	row.call("收入", "+" + _yuan(income), C_GOOD)
-	row.call("成本", "−" + _yuan(cost), C_SEAL)
-	row.call("今日毛利", _signed(income - cost), C_INK)
-	row.call("剩货", ("%d 份 · 白花 %s" % [leftover, _yuan(leftover_cost)]) if leftover > 0 else "0 份", C_SEAL if leftover > 0 else C_INK_SOFT)
-	row.call("卖出", "蛋%d · 肉%d · 蛋肉%d" % [sold_egg, sold_meat, sold_mixed], C_INK_SOFT)
-	row.call("附加目标", ("达成 · %s" % bonus.get("reward", "")) if bonus_done else ("未达成 · %s" % bonus.get("text", "")), C_GOOD if bonus_done else C_INK_SOFT)
-	var ev_amt := int(morning_event.get("bonus", 0)) - int(morning_event.get("fee", 0))
-	row.call("手上", ("%s（账外 %s）" % [_yuan(money), _signed(ev_amt)]) if ev_amt != 0 else _yuan(money), C_INK)
-	draw_rect(Rect2(80, y, 680, 2), Color(0.16, 0.14, 0.11, 0.18))
-	y += 34
-	var logs := []
-	for l in story_log:
-		if String(l).begins_with("第%d天" % day):
-			logs.append(l)
-	if logs.is_empty():
-		_text(Vector2(80, y), "今天没有特别的账外事。", 18, C_INK_SOFT)
-	for l in logs.slice(maxi(0, logs.size() - 3)):
-		_text(Vector2(80, y), l, 18, C_INK)
-		y += 28
-	_text(Vector2(420, 600), "回车 → " + ("下一天" if day < int(balance.get("days", 3)) else "交房租"), 22, C_SEAL, HORIZONTAL_ALIGNMENT_CENTER)
+func _settle_row(y: float, label: String, value: String, col: Color) -> float:
+	_text(Vector2(80, y), label, 20, C_INK_SOFT)
+	_text(Vector2(760, y), value, 20, col, HORIZONTAL_ALIGNMENT_RIGHT)
+	return y + 32.0
+
 
 func _draw_ending() -> void:
 	draw_rect(Rect2(0, 0, W, H), Color(0.04, 0.07, 0.11, 0.70))
@@ -1134,14 +1043,4 @@ func _draw_title() -> void:
 func _draw_name() -> void:
 	_draw_street(false)
 	draw_rect(Rect2(0, 0, W, H), Color(0.04, 0.07, 0.11, 0.35))
-	draw_rect(Rect2(360, 240, 560, 200), C_PAPER)
-	draw_rect(Rect2(360, 240, 560, 200), Color(0.16, 0.14, 0.11, 0.3), false, 2.0)
-	_text(Vector2(390, 300), "给你的摊子起个名字", 30, C_INK)
-	_text(Vector2(390, 420), "回车确认 · 留空就叫「早点」", 18, C_INK_SOFT)
 
-func _draw_flash() -> void:
-	if flash == "" or flash_t <= 0.0:
-		return
-	var w := 600.0
-	draw_rect(Rect2(640 - w / 2, 132, w, 44), Color(0.04, 0.07, 0.11, 0.75))
-	_text(Vector2(640, 162), flash, 20, C_PAPER, HORIZONTAL_ALIGNMENT_CENTER)

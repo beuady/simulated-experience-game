@@ -15,3 +15,46 @@
   model: "Claude Opus 5 (wrote the generator code)"
   date: 2026-12-13
   ships: true
+
+- path: assets/audio/sfx/open.wav
+  origin: code
+  tool: "tools/make_sfx.py — synthesised bell"
+  model: "Claude Opus 5 (wrote the generator code)"
+  date: 2026-12-14
+  ships: true
+- path: assets/audio/sfx/coin.wav
+  origin: code
+  tool: "tools/make_sfx.py — synthesised coin tick"
+  model: "Claude Opus 5 (wrote the generator code)"
+  date: 2026-12-14
+  ships: true
+- path: assets/audio/sfx/goal.wav
+  origin: code
+  tool: "tools/make_sfx.py — synthesised goal chime"
+  model: "Claude Opus 5 (wrote the generator code)"
+  date: 2026-12-14
+  ships: true
+- path: assets/audio/sfx/leave.wav
+  origin: code
+  tool: "tools/make_sfx.py — synthesised lost-customer thud"
+  model: "Claude Opus 5 (wrote the generator code)"
+  date: 2026-12-14
+  ships: true
+- path: assets/audio/sfx/tick.wav
+  origin: code
+  tool: "tools/make_sfx.py — synthesised choice tick"
+  model: "Claude Opus 5 (wrote the generator code)"
+  date: 2026-12-14
+  ships: true
+- path: assets/audio/sfx/settle.wav
+  origin: code
+  tool: "tools/make_sfx.py — synthesised settle chord"
+  model: "Claude Opus 5 (wrote the generator code)"
+  date: 2026-12-14
+  ships: true
+- path: assets/audio/sfx/protect.wav
+  origin: code
+  tool: "tools/make_sfx.py — synthesised warm two-note"
+  model: "Claude Opus 5 (wrote the generator code)"
+  date: 2026-12-14
+  ships: true
