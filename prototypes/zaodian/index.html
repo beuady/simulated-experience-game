@@ -197,8 +197,10 @@ addEventListener('resize', () => { if (nameShown) positionNameLayer(); });
 
 // ---- Game state -------------------------------------------------------------------------
 const FIELDS = [
-  { key: 'rollPrice', label: '价格', step: 50, min: 100, max: 1200 },
-  { key: 'stockRoll', label: '备货', step: 1, min: 0, max: 99, stock: true },
+  { key: 'eggPrice', label: '价格', step: 50, min: 100, max: 1000 },
+  { key: 'stockEgg', label: '备货', step: 1, min: 0, max: 99, stock: true },
+  { key: 'meatPrice', label: '价格', step: 50, min: 100, max: 1400 },
+  { key: 'stockMeat', label: '备货', step: 1, min: 0, max: 99, stock: true },
   { key: 'stockSoy', label: '备货', step: 1, min: 0, max: 99, stock: true },
 ];
 const NAMES = ['老陈', '阿芳', '小周', '老赵', '大叔', '小吴', '阿强', '老孙', '娟姐'];
@@ -210,9 +212,12 @@ function reset() {
   state = {
     t: 0, day: 1, phase: 'prep',
     money: Math.round(tune.startMoney * 100),
-    rollPrice: Math.round(tune.rollPrice * 100),
-    stockRoll: Math.round(tune.startStockRoll),
+    eggPrice: Math.round(tune.eggPrice * 100),
+    meatPrice: Math.round(tune.meatPrice * 100),
+    stockEgg: Math.round(tune.startStockEgg),
+    stockMeat: Math.round(tune.startStockMeat),
     stockSoy: Math.round(tune.startStockSoy),
+    rep: tune.repStart,
     income: 0, cost: 0, soldToday: 0, leftover: 0,
     dayLines: [], log: [],
     queue: [], arrivals: [], spawnT: 0,
@@ -236,14 +241,27 @@ function prepareDay() {
   state.dayLines = []; state.queue = []; state.arrivals = []; state.spawnT = 0;
   state.goalDone = false; state.noSugar = false; state.choice = null;
   state.weather = state.day === tune.rainDay ? 'rain' : 'clear';
-  state.costMul = state.weather === 'rain' ? 1 + tune.priceShock : 1;
+  state.costMul = state.weather === 'rain' ? 1 + tune.priceShock : (state.day === tune.days ? tune.day3Cost : 1);
   state.target = Math.max(3, Math.round(tune.dailyGoal * (state.weather === 'rain' ? tune.rainDemand : 1)));
-  state.hint = state.day === 1 ? '定价、备货，然后开门。一单里的肠粉和豆浆都要出完。' : '';
+  state.hint = state.day === 1 ? '定价、备货，然后开门。一单里可能同时有蛋肠、肉肠和豆浆，都要出完。' : '';
 }
 const unitCost = (item, mul = state.costMul) =>
-  Math.round((item === 'roll' ? tune.rollCost : tune.soyCost) * 100 * mul);
+  Math.round((item === 'egg' ? tune.eggCost : item === 'meat' ? tune.meatCost : tune.soyCost) * 100 * mul);
+const itemName = item => item === 'egg' ? '蛋肠' : item === 'meat' ? '肉肠' : '豆浆';
 function prepCost() {
-  return state.stockRoll * unitCost('roll') + state.stockSoy * unitCost('soy');
+  return state.stockEgg * unitCost('egg') + state.stockMeat * unitCost('meat') + state.stockSoy * unitCost('soy');
+}
+function priceMul() {
+  const eggRef = Math.max(1, Math.round(tune.eggPrice * 100));
+  const meatRef = Math.max(1, Math.round(tune.meatPrice * 100));
+  const avg = ((state.eggPrice / eggRef) + (state.meatPrice / meatRef)) / 2;
+  return Math.max(0.5, Math.min(1.6, 1 + (1 - avg) * tune.priceElasticity));
+}
+function repMul() {
+  return Math.max(0.7, Math.min(1.3, 0.8 + state.rep * 0.08));
+}
+function forecastCustomers() {
+  return Math.max(3, Math.round(tune.customersBase * (state.weather === 'rain' ? tune.rainDemand : 1) * priceMul() * repMul()));
 }
 function addLine(t, amt) {
   state.dayLines.push({ text: t, amt });
@@ -279,7 +297,7 @@ function openShop() {
   toneOpen();
 }
 function buildCustomers() {
-  const base = Math.max(3, Math.round(tune.customersBase * (state.weather === 'rain' ? tune.rainDemand : 1)));
+  const base = forecastCustomers();
   const list = [];
   for (let i = 0; i < base; i++) list.push({ kind: 'generic' });
   const put = (i, kind) => { if (i < list.length) list[i] = { kind }; };
@@ -292,15 +310,17 @@ function buildCustomers() {
   }
   for (const c of list) {
     let order;
-    if (c.kind === 'wang') { c.name = '王阿姨'; order = { roll: 1, soy: 1 }; }
-    else if (c.kind === 'li') { c.name = '小李'; order = { roll: 2, soy: 1 }; }
+    if (c.kind === 'wang') { c.name = '王阿姨'; order = { egg: 1, meat: 0, soy: 1 }; }
+    else if (c.kind === 'li') { c.name = '小李'; order = { egg: 0, meat: 2, soy: 1 }; }
     else {
       c.name = NAMES[Math.floor(rng() * NAMES.length)];
       const rolls = 1 + (rng() < 0.4 ? 1 : 0);
+      let egg = 0, meat = 0;
+      for (let i = 0; i < rolls; i++) { if (rng() < 0.55) egg++; else meat++; }
       const soy = rng() < 0.7 ? (rng() < 0.35 ? 2 : 1) : 0;
-      order = { roll: rolls, soy };
+      order = { egg, meat, soy };
     }
-    c.order = order; c.served = { roll: 0, soy: 0 };
+    c.order = order; c.served = { egg: 0, meat: 0, soy: 0 };
     c.x = 250; c.tx = 250; c.patience = tune.patience; c.maxPatience = tune.patience; c.state = 'wait';
   }
   state.arrivals = list;
@@ -328,18 +348,21 @@ function serve(item) {
   const c = state.queue[0];
   if (!c) return;
   const left = c.order[item] - c.served[item];
-  if (left <= 0) { toneBad(); flash(`这一单里没有${item === 'roll' ? '肠粉' : '豆浆'}了。`); return; }
-  const stock = item === 'roll' ? state.stockRoll : state.stockSoy;
-  if (stock <= 0) { flash(`${item === 'roll' ? '肠粉' : '豆浆'}卖完了。`); toneBad(); return; }
-  if (item === 'roll') state.stockRoll--; else state.stockSoy--;
+  if (left <= 0) { toneBad(); flash(`这一单里没有${itemName(item)}了。`); return; }
+  const stockKey = item === 'soy' ? 'stockSoy' : item === 'egg' ? 'stockEgg' : 'stockMeat';
+  if (state[stockKey] <= 0) { flash(`${itemName(item)}卖完了。`); toneBad(); return; }
+  state[stockKey]--;
   c.served[item]++;
-  if (item === 'roll') {
-    let price = state.rollPrice;
-    if (!Number.isFinite(price)) { note('price-fallback', { got: price }); price = Math.round(tune.rollPrice * 100); }
+  if (item !== 'soy') {
+    let price = item === 'egg' ? state.eggPrice : state.meatPrice;
+    if (!Number.isFinite(price)) {
+      note('price-fallback', { item, got: price });
+      price = Math.round((item === 'egg' ? tune.eggPrice : tune.meatPrice) * 100);
+    }
     state.money += price; state.income += price; state.soldToday++;
     guardMoney('sale');
-    note('sale', { item: 'roll', price, money: state.money });
-    addLine(`${c.name}：肠粉 ×1`, price);
+    note('sale', { item, price, money: state.money });
+    addLine(`${c.name}：${itemName(item)} ×1`, price);
     state.floats.push({ x: c.x + 8, y: 250, t: 0, text: '+' + yuan(price), col: '#ffd890' });
     state.windowsLit = Math.min(Math.round(tune.windowsMax), state.windowsLit + 1);
     toneSale();
@@ -359,8 +382,9 @@ function serve(item) {
       }
     }
   }
-  const done = c.served.roll >= c.order.roll && c.served.soy >= c.order.soy;
+  const done = c.served.egg >= c.order.egg && c.served.meat >= c.order.meat && c.served.soy >= c.order.soy;
   if (!done) return;
+  state.rep = Math.min(5, state.rep + 0.15);
   if (rng() < tune.tipChance) {
     const tip = Math.round(tune.tipAmount * 100);
     state.money += tip; state.income += tip; guardMoney('tip');
@@ -368,15 +392,16 @@ function serve(item) {
     state.floats.push({ x: c.x + 8, y: 264, t: 0, text: '+' + yuan(tip), col: '#ffd890' });
   }
   if (c.kind === 'wang' && state.day === 2) {
-    openChoice('王阿姨想给生病的孙子带一份肠粉。', [
-      { label: '送一份肠粉（−1 肠粉）', fn: () => {
-        if (state.stockRoll > 0) {
-          state.stockRoll--; state.memoryGift = true;
-          log('第2天：你送了王阿姨的孙子一份肠粉。');
+    openChoice('王阿姨想给生病的孙子带一份蛋肠。', [
+      { label: '送一份蛋肠（−1 蛋肠）', fn: () => {
+        if (state.stockEgg > 0) {
+          state.stockEgg--; state.memoryGift = true;
+          state.rep = Math.min(5, state.rep + 0.3);
+          log('第2天：你送了王阿姨的孙子一份蛋肠。');
           flash('王阿姨连声道谢。'); toneWarm();
-        } else { flash('肠粉卖完了，没能送成。'); }
+        } else { flash('蛋肠卖完了，没能送成。'); }
       } },
-      { label: '照常收钱', fn: () => { log('第2天：王阿姨想带一份肠粉，你照常收了钱。'); } },
+      { label: '照常收钱', fn: () => { log('第2天：王阿姨想带一份蛋肠，你照常收了钱。'); } },
     ]);
   }
   if (c.kind === 'li' && state.day === 2 && !state.creditGiven) {
@@ -384,6 +409,7 @@ function serve(item) {
     openChoice(`小李：今天忘带钱了，明天给你行吗？（赊 ${yuan(amt)}）`, [
       { label: '让他赊账', fn: () => {
         state.creditGiven = true; state.money -= amt; guardMoney('credit');
+        state.rep = Math.min(5, state.rep + 0.2);
         addLine('借给小李', -amt);
         log(`第2天：你让小李赊了 ${yuan(amt)} 的早饭。`);
         flash('小李：明天一定还。'); toneWarm();
@@ -581,7 +607,7 @@ function drawQueuedCustomers() {
     const gy = 300;
     person(c.x, gy, c.kind === 'wang' ? 'wang' : c.kind === 'li' ? 'li' : 'generic', 1.1);
     text(c.name, c.x + 2, 256, 9, C.hud);
-    bubble(c.x + 2, 198, c);
+    bubble(c.x + 2, 184, c);
     if (i === 0) {
       const p = Math.max(0, c.patience / c.maxPatience);
       ctx.fillStyle = '#1a2432'; ctx.fillRect(c.x - 15, 306, 32, 3);
@@ -590,10 +616,16 @@ function drawQueuedCustomers() {
     }
   }
 }
-function drawRollIcon(x, y) {
-  ctx.fillStyle = '#f4efe0'; ctx.fillRect(x, y, 12, 7);
-  ctx.fillStyle = '#e0d6bd'; ctx.fillRect(x, y + 6, 12, 2);
-  ctx.fillStyle = '#5a8f4a'; ctx.fillRect(x + 2, y + 2, 8, 1);
+function drawEggIcon(x, y) {
+  ctx.fillStyle = '#f7e9b8'; ctx.fillRect(x, y, 12, 7);
+  ctx.fillStyle = '#e8d49a'; ctx.fillRect(x, y + 6, 12, 2);
+  ctx.fillStyle = '#d88a3a'; ctx.fillRect(x + 2, y + 2, 8, 2);
+  ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, 11, 8);
+}
+function drawMeatIcon(x, y) {
+  ctx.fillStyle = '#e8d8c0'; ctx.fillRect(x, y, 12, 7);
+  ctx.fillStyle = '#c89a76'; ctx.fillRect(x, y + 6, 12, 2);
+  ctx.fillStyle = '#8a4a3a'; ctx.fillRect(x + 2, y + 2, 8, 2);
   ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.strokeRect(x + 0.5, y + 0.5, 11, 8);
 }
 function drawSoyIcon(x, y) {
@@ -603,20 +635,24 @@ function drawSoyIcon(x, y) {
 }
 function bubble(x, y, c) {
   const lines = [];
-  const r = c.order.roll - c.served.roll;
+  const e = c.order.egg - c.served.egg;
+  const m = c.order.meat - c.served.meat;
   const s = c.order.soy - c.served.soy;
-  if (r > 0) lines.push({ kind: 'roll', n: r });
+  if (e > 0) lines.push({ kind: 'egg', n: e });
+  if (m > 0) lines.push({ kind: 'meat', n: m });
   if (s > 0) lines.push({ kind: 'soy', n: s });
   const h = 8 + lines.length * 14;
-  const w = 54;
+  const w = 60;
   ctx.fillStyle = C.cream; ctx.fillRect(x - w / 2, y, w, h);
   ctx.strokeStyle = C.ink; ctx.lineWidth = 1; ctx.strokeRect(x - w / 2 + 0.5, y + 0.5, w - 1, h - 1);
   ctx.fillStyle = C.cream; ctx.fillRect(x - 2, y + h, 4, 3);
   lines.forEach((it, i) => {
     const ly = y + 11 + i * 14;
-    if (it.kind === 'roll') drawRollIcon(x - 24, ly - 5); else drawSoyIcon(x - 24, ly - 7);
-    text('×' + it.n, x + 6, ly, 9, C.ink, 'left');
-    if (it.kind === 'soy' && c.kind === 'wang') text('少糖', x + 22, ly, 7, C.seal, 'left');
+    if (it.kind === 'egg') drawEggIcon(x - 26, ly - 5);
+    else if (it.kind === 'meat') drawMeatIcon(x - 26, ly - 5);
+    else drawSoyIcon(x - 26, ly - 7);
+    text('×' + it.n, x + 4, ly, 9, C.ink, 'left');
+    if (it.kind === 'soy' && c.kind === 'wang') text('少糖', x + 20, ly, 7, C.seal, 'left');
   });
 }
 
@@ -631,12 +667,13 @@ function drawLedgerPrep() {
   paperPanel();
   text(state.shopName, 432, 18, 14, C.ink, 'left');
   text(`第 ${state.day} 天`, 626, 18, 9, C.inkSoft, 'right');
-  text(state.weather === 'rain' ? '雨：人少，菜价涨' : '晴：街上人正常',
+  text(state.weather === 'rain' ? `雨：人少 · 进价 ×${state.costMul.toFixed(1)}` : `晴 · 进价 ×${state.costMul.toFixed(1)}`,
        432, 38, 9, state.weather === 'rain' ? C.bad : C.inkSoft, 'left');
-  const ys = [78, 98, 144];
+  const ys = [72, 90, 130, 148, 188];
   const items = [
-    { name: '肠粉', cost: unitCost('roll'), margin: state.rollPrice - unitCost('roll'), y: 56 },
-    { name: '豆浆', cost: unitCost('soy'), margin: 0, y: 122, free: true },
+    { name: '蛋肠', cost: unitCost('egg'), margin: state.eggPrice - unitCost('egg'), y: 54 },
+    { name: '肉肠', cost: unitCost('meat'), margin: state.meatPrice - unitCost('meat'), y: 112 },
+    { name: '豆浆', cost: unitCost('soy'), margin: 0, y: 170, free: true },
   ];
   for (const it of items) {
     text(it.name, 430, it.y, 11, C.ink, 'left');
@@ -647,22 +684,23 @@ function drawLedgerPrep() {
     const y = ys[i];
     if (state.prepField === i) { ctx.fillStyle = 'rgba(200,64,42,0.10)'; ctx.fillRect(424, y - 10, 212, 20); }
     text(f.label, 430, y, 10, C.ink, 'left');
-    const v = f.key === 'rollPrice' ? yuan(state[f.key]) : String(state[f.key]) + ' 份';
+    const v = (f.key === 'eggPrice' || f.key === 'meatPrice') ? yuan(state[f.key]) : String(state[f.key]) + ' 份';
     text(v, 548, y, 10, C.ink, 'right');
     btn(556, y - 8, 18, 16, '−');
     btn(580, y - 8, 18, 16, '+');
   });
-  ctx.fillStyle = 'rgba(42,36,28,0.18)'; ctx.fillRect(430, 166, 184, 1);
-  text(`备料成本 ${yuan(prepCost())}`, 430, 180, 10, C.ink, 'left');
-  text(`手上 ${yuan(state.money)}`, 430, 194, 10, C.ink, 'left');
-  text(`今日目标 卖出 ${state.target} 份肠粉`, 430, 208, 10, C.ink, 'left');
+  ctx.fillStyle = 'rgba(42,36,28,0.18)'; ctx.fillRect(430, 202, 184, 1);
+  text(`备料成本 ${yuan(prepCost())}`, 430, 214, 10, C.ink, 'left');
+  text(`手上 ${yuan(state.money)}`, 430, 228, 10, C.ink, 'left');
+  text(`今日目标 卖出 ${state.target} 份肠粉`, 430, 242, 10, C.ink, 'left');
+  text(`预计客流 ${forecastCustomers()} 位 · 口碑 ${state.rep.toFixed(1)}`, 430, 256, 10, C.ink, 'left');
   const leftDays = tune.days - state.day;
   const rentFen = Math.round(tune.rent * 100);
   text(leftDays > 0 ? `房租 第 ${tune.days} 天 ${yuan(rentFen)}（还有 ${leftDays} 天）` : `今天交房租 ${yuan(rentFen)}`,
-       430, 222, 10, C.inkSoft, 'left');
-  btn(430, 240, 198, 26, '开门（空格）', true);
-  text('↑↓ 选行 · ←→ 调整', 430, 280, 9, C.inkSoft, 'left');
-  text('价格减成本就是每份赚的钱。', 430, 294, 9, C.inkSoft, 'left');
+       430, 270, 10, C.inkSoft, 'left');
+  btn(430, 284, 198, 26, '开门（空格）', true);
+  text('↑↓ 选行 · ←→ 调整', 430, 322, 9, C.inkSoft, 'left');
+  text('价格低客流多，口碑也带客。', 430, 336, 9, C.inkSoft, 'left');
 }
 function drawLedgerDay() {
   paperPanel();
@@ -687,6 +725,10 @@ function drawLedgerDay() {
     y += 13;
   }
   text(`今日肠粉 ${state.soldToday}/${state.target}`, 430, 302, 11, C.ink, 'left');
+  text('口碑', 430, 286, 10, C.inkSoft, 'left');
+  ctx.fillStyle = 'rgba(42,36,28,0.15)'; ctx.fillRect(462, 282, 60, 6);
+  ctx.fillStyle = C.seal; ctx.fillRect(462, 282, Math.round(60 * state.rep / 5), 6);
+  text(state.rep.toFixed(1), 528, 286, 9, C.ink, 'left');
   const leftDays = tune.days - state.day;
   const rentFen = Math.round(tune.rent * 100);
   text(leftDays > 0 ? `房租 第${tune.days}天 ${yuan(rentFen)}（还有${leftDays}天）` : `今天交房租 ${yuan(rentFen)}`,
@@ -715,13 +757,14 @@ function drawServiceHud() {
   text(`第 ${state.day} 天 · ${state.weather === 'rain' ? '雨' : '晴'}`, 16, 36, 10, C.hudSoft, 'left');
   const front = state.queue[0];
   const canSugar = front && front.kind === 'wang';
-  keyBtn(28, 326, 62, '1 肠粉');
-  keyBtn(98, 326, 90, '2 豆浆（送）');
-  if (canSugar) keyBtn(196, 326, 76, state.noSugar ? '3 少糖 开' : '3 少糖 关');
+  keyBtn(28, 326, 62, '1 蛋肠');
+  keyBtn(98, 326, 62, '2 肉肠');
+  keyBtn(168, 326, 84, '3 豆浆（送）');
+  if (canSugar) keyBtn(260, 326, 76, state.noSugar ? '4 少糖 开' : '4 少糖 关');
   else {
-    ctx.fillStyle = 'rgba(18,26,38,0.82)'; ctx.fillRect(196, 326, 104, 24);
-    ctx.strokeStyle = 'rgba(214,223,233,0.35)'; ctx.lineWidth = 1; ctx.strokeRect(196.5, 326.5, 103, 23);
-    text('一单要出完才结账', 248, 338.5, 9, C.text);
+    ctx.fillStyle = 'rgba(18,26,38,0.82)'; ctx.fillRect(260, 326, 84, 24);
+    ctx.strokeStyle = 'rgba(214,223,233,0.35)'; ctx.lineWidth = 1; ctx.strokeRect(260.5, 326.5, 83, 23);
+    text('出完才结', 302, 338.5, 9, C.text);
   }
   if (state.hint) text(state.hint, 16, 80, 10, C.hudSoft, 'left');
 }
@@ -787,7 +830,7 @@ function drawEnding() {
   y = Math.max(y + 6, 236);
   const gross = state.income - state.cost;
   text(`账：毛利 ${signed(gross)} · 房租${state.rentPaid ? '已交' : '没交'}`, 90, y, 10, C.ink, 'left'); y += 14;
-  text(`街：王阿姨${state.memorySugar ? '记得你少糖' : '没记住你'}${state.memoryGift ? ' · 你送过肠粉' : ''}${state.protection ? ` · 街坊帮过 ${state.protection} 次` : ''}`, 90, y, 10, C.ink, 'left'); y += 14;
+  text(`街：王阿姨${state.memorySugar ? '记得你少糖' : '没记住你'}${state.memoryGift ? ' · 你送过肠粉' : ''}${state.protection ? ` · 街坊帮过 ${state.protection} 次` : ''} · 口碑 ${state.rep.toFixed(1)}`, 90, y, 10, C.ink, 'left'); y += 14;
   text(`自己：${state.creditGiven ? '你赊过账给小李' : '你没赊过账'} · ${state.memoryGift ? '你先做了人' : '你把账算得很紧'}`, 90, y, 10, C.ink, 'left'); y += 14;
   text('R 或回车：重开', 320, 322, 11, C.seal);
 }
@@ -876,8 +919,8 @@ const scenes = {
 
 let repeatT = 0;
 function updatePrep(dt) {
-  if (pressed('ArrowUp') || pressed('KeyW')) state.prepField = (state.prepField + 3) % 4;
-  if (pressed('ArrowDown') || pressed('KeyS')) state.prepField = (state.prepField + 1) % 4;
+  if (pressed('ArrowUp') || pressed('KeyW')) state.prepField = (state.prepField + 4) % 5;
+  if (pressed('ArrowDown') || pressed('KeyS')) state.prepField = (state.prepField + 1) % 5;
   if (down.has('ArrowLeft') || down.has('ArrowRight') || down.has('KeyA') || down.has('KeyD')) {
     repeatT -= dt;
     if (repeatT <= 0) {
@@ -904,15 +947,20 @@ function updateService(dt) {
     if (front.patience <= 0) {
       addLine(`${front.name}等不及走了`, 0);
       log(`第${state.day}天：${front.name}没等到，走了。`);
+      state.rep = Math.max(0, state.rep - 0.4);
       removeFront(); toneBad();
     }
   }
-  if (pressed('Digit1') || pressed('Numpad1')) serve('roll');
-  if (pressed('Digit2') || pressed('Numpad2')) serve('soy');
-  if ((pressed('Digit3') || pressed('Numpad3')) && state.queue[0] && state.queue[0].kind === 'wang') {
+  if (pressed('Digit1') || pressed('Numpad1')) serve('egg');
+  if (pressed('Digit2') || pressed('Numpad2')) serve('meat');
+  if (pressed('Digit3') || pressed('Numpad3')) serve('soy');
+  if ((pressed('Digit4') || pressed('Numpad4')) && state.queue[0] && state.queue[0].kind === 'wang') {
     state.noSugar = !state.noSugar; toneTick();
   }
-  if (pressed('Space') && state.queue[0]) { const c = state.queue[0]; serve(c.order.roll > c.served.roll ? 'roll' : 'soy'); }
+  if (pressed('Space') && state.queue[0]) {
+    const c = state.queue[0];
+    serve(c.order.egg > c.served.egg ? 'egg' : c.order.meat > c.served.meat ? 'meat' : 'soy');
+  }
   if (!state.arrivals.length && !state.queue.length) endService();
   handleClicks();
 }
@@ -933,19 +981,20 @@ function handleClicks() {
       continue;
     }
     if (state.phase === 'prep') {
-      const ys = [78, 98, 144];
+      const ys = [72, 90, 130, 148, 188];
       FIELDS.forEach((f, i) => {
         const ry = ys[i];
         if (x >= 556 && x <= 574 && y >= ry - 8 && y <= ry + 8) { adjustField(i, -1); }
         if (x >= 580 && x <= 598 && y >= ry - 8 && y <= ry + 8) { adjustField(i, 1); }
         if (x >= 424 && x <= 636 && y >= ry - 10 && y <= ry + 10) state.prepField = i;
       });
-      if (x >= 430 && x <= 628 && y >= 240 && y <= 266) openShop();
+      if (x >= 430 && x <= 628 && y >= 284 && y <= 310) openShop();
     } else if (state.phase === 'service') {
       if (y >= 326 && y <= 350) {
-        if (x >= 28 && x <= 90) serve('roll');
-        else if (x >= 98 && x <= 188) serve('soy');
-        else if (x >= 196 && x <= 272 && state.queue[0] && state.queue[0].kind === 'wang') {
+        if (x >= 28 && x <= 90) serve('egg');
+        else if (x >= 98 && x <= 160) serve('meat');
+        else if (x >= 168 && x <= 252) serve('soy');
+        else if (x >= 260 && x <= 336 && state.queue[0] && state.queue[0].kind === 'wang') {
           state.noSugar = !state.noSugar; toneTick();
         }
       }

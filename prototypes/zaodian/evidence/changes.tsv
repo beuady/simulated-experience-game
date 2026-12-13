@@ -3,3 +3,4 @@ iteration 2	账本文字改为按屏幕真实分辨率绘制，字号放大约�
 iteration 3	开张前显示每项成本与每份毛利、房租倒计时；新手保护补足房租差（上限 18/20）	errors: none	evidence/iteration-3-prep.png; evidence/iteration-3-play.png; evidence/iteration-3-small.png
 iteration 4	清晨提亮；订单混合随机；主食换肠粉、豆浆随单送；房租与新成本重算	errors: none	evidence/iteration-4-prep.png; evidence/iteration-4-play.png; evidence/iteration-4-small.png
 iteration 5	修复出餐价格键名导致 NaN；新增启动配置校验、事件日志、写钱检查与 ?debug 面板	errors: none	evidence/iteration-5-play.png
+iteration 6	新增蛋肠/肉肠两种主食；价格弹性影响客流；口碑影响客流；第3天进价上涨；开张前显示预计客流	errors: none	evidence/iteration-6-prep.png; evidence/iteration-6-play.png; evidence/iteration-6-small.png
