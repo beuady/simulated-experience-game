@@ -19,6 +19,7 @@ extends SceneTree
 ##   --gaps=0,2            出餐节奏（秒/份）；空字符串表示不跑节奏对比
 ##   --daily-costs=0,3,5   出摊成本扫描（第一个策略、最后一个 gaps 节奏）；空字符串关闭
 ##   --out=<路径>          结果 TSV；不传则只打印到 stdout
+##   --scenarios           改用「5 结局触达」场景矩阵（守诺/被留下/精明/撑着/收摊）
 ##
 ## 输出：一张 TSV。section=summary 为每策略汇总，section=day 为按天明细。
 
@@ -34,8 +35,9 @@ const BUILTIN_STRATEGIES := [
 		"name": "好打法",
 		"prices": {"egg": 6.0, "meat": 6.0, "mixed": 7.0, "double_egg": 8.0, "double_meat": 9.0},
 		# §5.2 写的是 9/7；M-B1 答应王阿姨+老周后要预留 6 蛋 5 肉，
-		# 9/7 只剩 3/2 可卖、零断货几乎必败，故按“好打法会多备”改为 14/12。
-		"stock": {"egg": 14, "meat": 12},
+		# 9/7 只剩 3/2 可卖、零断货几乎必败，故按“好打法会多备”改为 16/14
+		# （可卖 10/9，零断货达成率约 81%）。
+		"stock": {"egg": 16, "meat": 14},
 		"commit": ["margin", "nostock", "margin"],
 		"accept": ["wang", "zhou"],
 	},
@@ -55,9 +57,49 @@ const BUILTIN_STRATEGIES := [
 	},
 ]
 
+## 5 结局触达场景：每个场景对应一个目标结局（用于验证结局与回读）。
+const SCENARIOS := [
+	{
+		"name": "守诺",
+		"prices": {"egg": 6.0, "meat": 6.0, "mixed": 7.0, "double_egg": 8.0, "double_meat": 9.0},
+		"stock": {"egg": 14, "meat": 12},
+		"commit": ["margin", "nostock", "margin"],
+		"accept": ["wang", "zhou"],
+	},
+	{
+		"name": "被留下",
+		"prices": {"egg": 3.0, "meat": 3.0, "mixed": 3.5, "double_egg": 4.0, "double_meat": 4.5},
+		"stock": {"egg": 8, "meat": 6},
+		"commit": ["volume", "volume", "volume"],
+		"accept": ["wang", "zhou"],
+	},
+	{
+		"name": "精明",
+		# 不备蛋：答应王阿姨的 1 蛋每天必然兑现不了，但只卖肉肠仍能交上房租。
+		"prices": {"egg": 5.0, "meat": 12.0, "mixed": 6.0, "double_egg": 7.0, "double_meat": 14.0},
+		"stock": {"egg": 0, "meat": 8},
+		"commit": ["margin", "margin", "margin"],
+		"accept": ["wang"],
+	},
+	{
+		"name": "撑着",
+		"prices": {"egg": 5.0, "meat": 5.0, "mixed": 6.0, "double_egg": 7.0, "double_meat": 8.0},
+		"stock": {"egg": 10, "meat": 8},
+		"commit": ["volume", "volume", "volume"],
+		"accept": [],
+	},
+	{
+		"name": "收摊",
+		"prices": {"egg": 3.5, "meat": 3.5, "mixed": 4.0, "double_egg": 5.0, "double_meat": 5.5},
+		"stock": {"egg": 3, "meat": 2},
+		"commit": ["nostock", "nostock", "nostock"],
+		"accept": [],
+	},
+]
+
 const COLUMNS := [
 	"section", "strategy", "scheme", "tag", "runs", "day", "commit_id",
-	"rent_pct", "fold_pct", "survive_pct", "belong_pct",
+	"rent_pct", "kept_pct", "keep_pct", "shrewd_pct", "survive_pct", "fold_pct",
 	"vol_pct", "margin_pct", "nostock_pct", "commit_pct",
 	"commit_done", "commit_broken", "guest_done", "guest_broken",
 	"avg_money", "avg_income", "avg_cost", "avg_gross",
@@ -117,6 +159,7 @@ func _parse_args(args: PackedStringArray) -> bool:
 	var strat_path := ""
 	var bal_spec := ""
 	var seed_to_given := false
+	var use_scenarios := false
 	for a in args:
 		if a.begins_with("--runs="):
 			runs = int(a.substr(7))
@@ -137,6 +180,8 @@ func _parse_args(args: PackedStringArray) -> bool:
 			cost_spec = a.substr(14)
 		elif a.begins_with("--out="):
 			out_path = _resolve(a.substr(6))
+		elif a == "--scenarios":
+			use_scenarios = true
 		elif a.begins_with("--"):
 			push_warning("[econ_sim] 未知参数，忽略：%s" % a)
 		elif a.is_valid_int():
@@ -157,7 +202,7 @@ func _parse_args(args: PackedStringArray) -> bool:
 	if balance_paths.is_empty():
 		balance_paths.append(DEFAULT_BALANCE)
 
-	strategies = BUILTIN_STRATEGIES.duplicate(true)
+	strategies = (SCENARIOS if use_scenarios else BUILTIN_STRATEGIES).duplicate(true)
 	if strat_path != "":
 		var loaded := _read_strategies(strat_path)
 		if loaded.is_empty():
@@ -295,9 +340,11 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 	var runs := seed_hi - seed_lo + 1
 	var days := int(bal.get("days", 3))
 	var rent_paid := 0
-	var fold := 0
-	var belong := 0
-	var survive := 0
+	var n_kept := 0
+	var n_keep := 0
+	var n_shrewd := 0
+	var n_survive := 0
+	var n_fold := 0
 	var protect := 0
 	var money_sum := 0
 	var income_sum := 0
@@ -384,12 +431,17 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 		var end := String(g.ending)
 		if bool(g.rent_paid):
 			rent_paid += 1
-		if end == "belong":
-			belong += 1
-		elif end == "survive":
-			survive += 1
-		else:
-			fold += 1
+		match end:
+			"kept_by_street":
+				n_kept += 1
+			"keep_promise":
+				n_keep += 1
+			"shrewd":
+				n_shrewd += 1
+			"survive":
+				n_survive += 1
+			_:
+				n_fold += 1
 		if int(g.protection) > 0:
 			protect += 1
 		guest_done += int(g.commitments_done)
@@ -402,8 +454,10 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 	rows.append({
 		"section": "summary", "strategy": s["name"], "scheme": scheme, "tag": tag,
 		"runs": str(runs), "day": "", "commit_id": "",
-		"rent_pct": _pct(rent_paid, runs), "fold_pct": _pct(fold, runs),
-		"survive_pct": _pct(survive, runs), "belong_pct": _pct(belong, runs),
+		"rent_pct": _pct(rent_paid, runs),
+		"kept_pct": _pct(n_kept, runs), "keep_pct": _pct(n_keep, runs),
+		"shrewd_pct": _pct(n_shrewd, runs), "survive_pct": _pct(n_survive, runs),
+		"fold_pct": _pct(n_fold, runs),
 		"vol_pct": _pct(int(commit_ok.get("volume", 0)), int(commit_days.get("volume", 0))),
 		"margin_pct": _pct(int(commit_ok.get("margin", 0)), int(commit_days.get("margin", 0))),
 		"nostock_pct": _pct(int(commit_ok.get("nostock", 0)), int(commit_days.get("nostock", 0))),
@@ -429,7 +483,7 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 		rows.append({
 			"section": "day", "strategy": s["name"], "scheme": scheme, "tag": tag,
 			"runs": str(n), "day": str(d + 1), "commit_id": String(st["commit"]),
-			"rent_pct": "", "fold_pct": "", "survive_pct": "", "belong_pct": "",
+			"rent_pct": "", "kept_pct": "", "keep_pct": "", "shrewd_pct": "", "survive_pct": "", "fold_pct": "",
 			"vol_pct": "", "margin_pct": "", "nostock_pct": "",
 			"commit_pct": _pct(int(st["commit_ok"]), n),
 			"commit_done": "", "commit_broken": "", "guest_done": "", "guest_broken": "",

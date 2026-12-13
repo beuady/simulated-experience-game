@@ -18,8 +18,10 @@ const W := 1280.0
 const H := 720.0
 
 const C_SKY := Color("#7fa8c9")
+const C_SKY_TOP := Color("#6e9bc0")
+const C_SKY_MID := Color("#a8bfd0")
 const C_SKY_WARM := Color("#f2c795")
-const C_BLDG := Color("#3a4a60")
+const C_BLDG := Color("#33425a")
 const C_WIN_OFF := Color("#596c83")
 const C_WIN_ON := Color("#ffe0a2")
 const C_ROAD := Color("#55616f")
@@ -75,9 +77,18 @@ var memory_gift := false
 var protection := 0
 var rent_paid := false
 var ending := ""
+var ending_title := ""
+var ending_para := ""
+var ending_identity := ""
+var ending_readback: Array = []
+var commit_log: Array = []
+var run_income := 0
+var run_cost := 0
+var run_sold := 0
 var flash := ""
 var flash_t := 0.0
 var windows_lit := 0
+var floaters: Array = []
 var t := 0.0
 
 var morning_event: Dictionary = {}
@@ -158,6 +169,7 @@ var run_seed := 1
 var sim_speed := 1.0
 var shot_path := ""
 var shot_size := SHOT_SIZE
+var shot_serve_fx := false
 var winsize_given := false
 
 func _ready() -> void:
@@ -483,6 +495,13 @@ func _default_content() -> Dictionary:
 				"clear": ["明天看着是晴天。", "明天应该是个好天。"],
 			},
 		},
+		"endings": [
+			{"id": "kept_by_street", "priority": 50, "title": "被街坊留下", "conditions": {"rent_paid": false, "commitments_done_min": 2}, "para": "「{shop}」的房租没交上，可王阿姨、老周他们凑了钱。这条街没让你走。", "identity": "老好人"},
+			{"id": "keep_promise", "priority": 40, "title": "守诺的街坊店", "conditions": {"rent_paid": true, "commitments_done_min": 2}, "para": "「{shop}」交上了房租，也守住了一个个答应过街坊的小事。你在这条街上有了名字。", "identity": "手艺人"},
+			{"id": "shrewd", "priority": 30, "title": "精明的过客", "conditions": {"rent_paid": true, "commitments_broken_min": 2}, "para": "「{shop}」赚到了钱，房租也交上了。只是那些答应过的事，多半没兑现。", "identity": "生意人"},
+			{"id": "survive", "priority": 20, "title": "撑着", "conditions": {"rent_paid": true}, "para": "「{shop}」撑过来了。房租交上了，但这条街还没真正认识你。", "identity": "普通人"},
+			{"id": "fold", "priority": 0, "title": "收摊", "conditions": {}, "para": "你把「{shop}」的摊子收了。钱不够交房租，这条街还没来得及记住你。", "identity": "普通人"},
+		],
 	}
 
 func _apply_state_args(args: PackedStringArray) -> void:
@@ -501,15 +520,23 @@ func _apply_state_args(args: PackedStringArray) -> void:
 		elif a == "--state=service":
 			phase = Phase.PREP
 			_open_shop()
+		elif a == "--state=serve_fx":
+			phase = Phase.PREP
+			_open_shop()
+			shot_serve_fx = true
 		elif a == "--state=settle":
 			phase = Phase.PREP
 			_open_shop()
 			phase = Phase.SETTLE
-		elif a == "--state=ending":
-			phase = Phase.ENDING
-			rent_paid = true
-			memory_gift = true
-			ending = "belong"
+		elif a == "--state=ending" or a == "--state=ending_good":
+			_debug_ending("keep_promise")
+		elif a.begins_with("--state=ending_"):
+			var eid := a.substr(15)
+			if eid == "kept":
+				eid = "kept_by_street"
+			elif eid == "keep":
+				eid = "keep_promise"
+			_debug_ending(eid)
 		elif a == "--state=choice":
 			day = 2
 			_prepare_day()
@@ -555,6 +582,40 @@ func _apply_state_args(args: PackedStringArray) -> void:
 			_after_settle()
 			phase = Phase.PREP
 
+## 调试用：构造一个能落到指定结局的现场，走真实 _finish 判定。
+func _debug_ending(id: String) -> void:
+	var scenarios := {
+		"kept_by_street": [2, 1],
+		"keep_promise": [3, 0],
+		"shrewd": [0, 2],
+		"survive": [1, 0],
+		"fold": [0, 0],
+	}
+	var sc: Array = scenarios.get(id, [0, 0])
+	day = 3
+	rent_paid = id == "keep_promise" or id == "shrewd" or id == "survive"
+	commitments_done = int(sc[0])
+	commitments_broken = int(sc[1])
+	accepted = []
+	commit_log = []
+	rep = 3.2
+	run_income = 39000
+	run_cost = 21000
+	run_sold = 31
+	money = 12000 if rent_paid else 4000
+	if int(sc[0]) + int(sc[1]) > 0:
+		accepted.append({"id": "wang_keep_egg", "guest_id": "wang", "accepted_day": 2, "days_done": int(sc[0]), "days_broken": int(sc[1])})
+		commit_log.append({"day": 2, "kind": "accept", "guest": "王阿姨", "label": "答应，每天留 1 蛋"})
+		if int(sc[0]) > 0:
+			commit_log.append({"day": 3, "kind": "fulfill", "guest": "王阿姨", "text": "王阿姨的孙子吃上了你留的蛋肠。"})
+		else:
+			commit_log.append({"day": 3, "kind": "breach", "guest": "王阿姨", "text": "王阿姨今天没等到那份蛋肠。"})
+	if id == "shrewd":
+		accepted.append({"id": "zhou_wholesale", "guest_id": "zhou", "accepted_day": 2, "days_done": 0, "days_broken": 2})
+		commit_log.append({"day": 2, "kind": "accept", "guest": "工地老周", "label": "答应，每天留 5 份"})
+		commit_log.append({"day": 3, "kind": "breach", "guest": "工地老周", "text": "老周只拿到 2/5 份，脸色不太好。"})
+	_finish()
+
 func _force_shot_window() -> void:
 	if winsize_given:
 		return
@@ -573,6 +634,13 @@ func _prepare_shot_state() -> void:
 		if phase != Phase.SERVICE:
 			break
 		_service_update(0.1)
+	if shot_serve_fx and not queue.is_empty():
+		var c: Dictionary = queue[0]
+		var order: Dictionary = c["order"]
+		for id in item_ids:
+			if int(order.get(id, 0)) > 0:
+				_serve(String(id))
+				break
 
 func _capture_shot() -> void:
 	# 等窗口尺寸落定、UI 布局生效，再等渲染完成，最后读回帧缓冲。
@@ -667,6 +735,14 @@ func reset_run() -> void:
 	day_lines = []
 	story_log = []
 	memory_gift = false
+	ending_title = ""
+	ending_para = ""
+	ending_identity = ""
+	ending_readback = []
+	commit_log = []
+	run_income = 0
+	run_cost = 0
+	run_sold = 0
 	accepted = []
 	declined = []
 	reserved_egg = 0
@@ -979,10 +1055,18 @@ func _build_customers() -> void:
 # ---- Service -----------------------------------------------------------------------------
 
 func _process(delta: float) -> void:
-	t += delta
+	if shot_path == "":
+		t += delta  # 截图时冻结蒸汽相位，保证同一状态逐字节可复现
 	var scaled := delta * sim_speed
 	if flash_t > 0.0:
 		flash_t -= scaled
+	for i in range(floaters.size() - 1, -1, -1):
+		floaters[i]["t"] = float(floaters[i]["t"]) + delta
+		if float(floaters[i]["t"]) > 0.7:
+			floaters.remove_at(i)
+	for c in queue:
+		if float(c.get("hop", 0.0)) > 0.0:
+			c["hop"] = maxf(0.0, float(c["hop"]) - delta)
 	var portrait := get_window().size.x < get_window().size.y
 	# --shot 时冻结营业推进：截图的姿态由 _prepare_shot_state() 确定性摆好，
 	# 避免多等一两帧导致耐心条/队列随帧率漂移（只影响截图，不影响正常游玩）。
@@ -1081,6 +1165,7 @@ func _serve_impl(kind: String) -> void:
 		var what := "蛋和肉" if (short_egg and short_meat) else ("蛋" if short_egg else "肉")
 		story_log.append("第%d天：%s要的%s做不出来（%s不够），走了。" % [day, c["name"], _item_name(kind), what])
 		_line("%s：断货，走了" % c["name"], 0)
+		floaters.append({"text": "%s不够" % what, "pos": Vector2(520.0, 430.0), "t": 0.0, "color": C_SEAL})
 		queue.pop_front()
 		_flash("%s不够，%s走了。" % [what, c["name"]])
 		return
@@ -1093,6 +1178,8 @@ func _serve_impl(kind: String) -> void:
 	sold += 1
 	sold_by_item[kind] = int(sold_by_item.get(kind, 0)) + 1
 	_sfx("coin")
+	c["hop"] = 0.18
+	floaters.append({"text": "+" + _yuan(price), "pos": Vector2(520.0, 430.0), "t": 0.0, "color": C_GOOD})
 	_line("%s：%s ×1" % [c["name"], _item_name(kind)], price, kind)
 	windows_lit = mini(int(balance.get("customers", 12)), windows_lit + 1)
 	if not goal_done and sold >= target:
@@ -1119,6 +1206,9 @@ func _serve_impl(kind: String) -> void:
 
 func _end_service() -> void:
 	_settle_guest_commitments()
+	run_income += income
+	run_cost += cost
+	run_sold += sold
 	leftover = stock_egg + stock_meat
 	leftover_cost = stock_egg * _unit_cost("egg") + stock_meat * _unit_cost("meat")
 	if leftover > 0:
@@ -1299,6 +1389,7 @@ func accept_commitment(id: String) -> bool:
 		"days_broken": 0,
 	})
 	declined.erase(id)
+	commit_log.append({"day": day, "kind": "accept", "guest": _guest_name(c), "label": String(opt.get("label", "")), "id": id})
 	var loan: Dictionary = opt.get("loan", {})
 	if loan.has("amount"):
 		var amt := int(loan["amount"])
@@ -1404,12 +1495,14 @@ func _settle_wang(a: Dictionary, c: Dictionary) -> void:
 		rep = minf(5.0, rep + float(reward.get("rep", 0.0)))
 		_line("%s：留的蛋肠" % nm, 0)
 		story_log.append("第%d天：%s" % [day, c.get("settle_text_fulfill", "")])
+		commit_log.append({"day": day, "kind": "fulfill", "guest": nm, "text": String(c.get("settle_text_fulfill", ""))})
 	else:
 		_mark_commitment(a, false)
 		var breach: Dictionary = c.get("breach", {})
 		rep = maxf(0.0, rep + float(breach.get("rep", 0.0)))
 		_line("%s：没留出蛋" % nm, 0)
 		story_log.append("第%d天：%s" % [day, c.get("settle_text_breach", "")])
+		commit_log.append({"day": day, "kind": "breach", "guest": nm, "text": String(c.get("settle_text_breach", ""))})
 
 func _settle_zhou(a: Dictionary, c: Dictionary) -> void:
 	var nm := _guest_name(c)
@@ -1433,16 +1526,20 @@ func _settle_zhou(a: Dictionary, c: Dictionary) -> void:
 		var reward: Dictionary = c.get("reward", {})
 		rep = minf(5.0, rep + float(reward.get("rep", 0.0)))
 		story_log.append("第%d天：%s" % [day, c.get("settle_text_fulfill", "")])
+		commit_log.append({"day": day, "kind": "fulfill", "guest": nm, "text": String(c.get("settle_text_fulfill", ""))})
 	else:
 		_mark_commitment(a, false)
 		var breach: Dictionary = c.get("breach", {})
 		rep = maxf(0.0, rep + float(breach.get("rep", 0.0)))
-		story_log.append("第%d天：%s" % [day, String(c.get("settle_text_breach", "")).replace("{n}", str(n))])
+		var btxt := String(c.get("settle_text_breach", "")).replace("{n}", str(n))
+		story_log.append("第%d天：%s" % [day, btxt])
+		commit_log.append({"day": day, "kind": "breach", "guest": nm, "text": btxt})
 
 func _settle_student(a: Dictionary, c: Dictionary) -> void:
 	_mark_commitment(a, student_served_today)
 	if student_served_today:
 		story_log.append("第%d天：%s" % [day, c.get("settle_text_fulfill", "")])
+		commit_log.append({"day": day, "kind": "fulfill", "guest": _guest_name(c), "text": String(c.get("settle_text_fulfill", ""))})
 
 func _settle_li(a: Dictionary, c: Dictionary) -> void:
 	var opt := _accept_option(c)
@@ -1453,6 +1550,7 @@ func _settle_li(a: Dictionary, c: Dictionary) -> void:
 	_line("小李：还钱", amt)
 	_mark_commitment(a, true)
 	story_log.append("第%d天：%s" % [day, c.get("settle_text_fulfill", "")])
+	commit_log.append({"day": day, "kind": "fulfill", "guest": _guest_name(c), "text": String(c.get("settle_text_fulfill", ""))})
 
 func _generate_forecast() -> void:
 	forecast_event_id = ""
@@ -1552,14 +1650,92 @@ func _protection(rent: int) -> void:
 	_sync_ui()
 
 func _finish() -> void:
-	if rent_paid and memory_gift:
-		ending = "belong"
-	elif rent_paid:
-		ending = "survive"
-	else:
-		ending = "fold"
+	var best: Dictionary = {}
+	var best_p := -2147483647
+	for e in content.get("endings", []):
+		if not _ending_matches(e.get("conditions", {})):
+			continue
+		var p := int(e.get("priority", 0))
+		if p > best_p:
+			best_p = p
+			best = e
+	if best.is_empty():
+		best = {"id": "fold", "title": "收摊", "para": "你把「{shop}」的摊子收了。", "identity": "普通人"}
+	ending = String(best.get("id", "fold"))
+	ending_title = String(best.get("title", "结局"))
+	ending_para = String(best.get("para", "")).replace("{shop}", shop_name)
+	ending_identity = String(best.get("identity", ""))
+	if ending_identity == "":
+		ending_identity = _identity_by_style()
+	ending_readback = _build_readback()
 	phase = Phase.ENDING
 	_sync_ui()
+
+func _ending_matches(cond: Dictionary) -> bool:
+	if cond.has("rent_paid") and bool(cond["rent_paid"]) != rent_paid:
+		return false
+	if cond.has("commitments_done_min") and commitments_done < int(cond["commitments_done_min"]):
+		return false
+	if cond.has("commitments_broken_min") and commitments_broken < int(cond["commitments_broken_min"]):
+		return false
+	return true
+
+func _identity_by_style() -> String:
+	if commitments_done >= 2 and commitments_done > commitments_broken:
+		return "手艺人"
+	if commitments_broken >= 2 and commitments_broken >= commitments_done:
+		return "生意人"
+	return "普通人"
+
+func _ending_conclusion() -> String:
+	match ending:
+		"kept_by_street":
+			return "房租没交上，是街坊替你说了话。"
+		"keep_promise":
+			return "你交上了房租，也被这条街记住了。"
+		"shrewd":
+			return "房租交上了，可答应过的事没兑现，你只是个过客。"
+		"survive":
+			return "房租交上了，街坊还没真正认识你。"
+		_:
+			return "房租没交上，摊子收了。"
+
+## 3 条因果链：第 X 天你做 A → 第 Y 天 B 发生 → 所以结局是 C。
+func _build_readback() -> Array:
+	var out: Array = []
+	var first_accept: Dictionary = {}
+	var last_outcome: Dictionary = {}
+	for e in commit_log:
+		var kind := String(e.get("kind", ""))
+		if kind == "accept" and first_accept.is_empty():
+			first_accept = e
+		elif kind == "fulfill" or kind == "breach":
+			last_outcome = e
+	if not first_accept.is_empty():
+		out.append("第%d天：你答应%s——%s。" % [int(first_accept.get("day", 0)), first_accept.get("guest", ""), first_accept.get("label", "")])
+	else:
+		out.append("第1天：「%s」开张，你先顾着把账算平，没答应街坊什么。" % shop_name)
+	if not last_outcome.is_empty():
+		out.append("第%d天：%s" % [int(last_outcome.get("day", 0)), last_outcome.get("text", "")])
+	else:
+		out.append("第%d天：三天卖出 %d 份，毛利 %s。" % [day, run_sold, _signed(run_income - run_cost)])
+	out.append("所以：%s" % _ending_conclusion())
+	return out
+
+func _street_axis() -> String:
+	var parts: Array = []
+	for a in accepted:
+		var cid := String(a.get("id", ""))
+		var st := commitment_status(cid)
+		if st == "" or st == "declined":
+			continue
+		parts.append("%s %s" % [_guest_name(_guest_commitment(cid)), {"done": "记得你", "broken": "没等到", "accepted": "还在等"}.get(st, "")])
+	if parts.is_empty():
+		parts.append("街坊还没记住你")
+	return "街：%s · 口碑 %.1f" % [" · ".join(parts), rep]
+
+func sold_total_today() -> int:
+	return int(sold)
 
 func _line(text: String, amt: int, item := "") -> void:
 	day_lines.append({"text": text, "amt": amt, "item": item})
@@ -1712,22 +1888,48 @@ func _draw() -> void:
 
 func _draw_street(dim: bool) -> void:
 	var vw := get_viewport_rect().size.x
-	draw_rect(Rect2(0, 0, vw, 440), C_SKY)
-	draw_rect(Rect2(0, 330, vw, 110), C_SKY_WARM)
+	_draw_sky(vw, 440.0)
 	var blds := [[0, 184, 144], [144, 244, 112], [256, 144, 172], [428, 284, 124], [552, 208, 148], [700, 264, 116]]
 	for b in blds:
 		draw_rect(Rect2(b[0], 440 - b[1], b[2], b[1]), C_BLDG)
-		draw_rect(Rect2(b[0], 440 - b[1], b[2], 6), Color("#2f3d50"))
+		draw_rect(Rect2(b[0], 440 - b[1], b[2], 6), Color("#26334a"))
+		draw_rect(Rect2(b[0], 440 - b[1] + 18, b[2], 2), Color(0.12, 0.16, 0.24, 0.55))
 	var wins := [[28, 304], [68, 304], [28, 356], [68, 356], [172, 264], [172, 316], [292, 244], [328, 244], [292, 300], [444, 224], [480, 224], [444, 284], [576, 264], [612, 264], [732, 236], [768, 236]]
 	for i in range(wins.size()):
 		var on := i < windows_lit
 		draw_rect(Rect2(wins[i][0], wins[i][1], 16, 20), C_WIN_ON if on else C_WIN_OFF)
 	draw_rect(Rect2(0, 440, vw, 280), C_ROAD)
 	draw_rect(Rect2(0, 440, vw, 6), Color("#6a7684"))
+	_draw_light_pool()
 	_draw_cart()
 	_draw_windows_glow()
 	if dim:
 		draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), Color(0.04, 0.07, 0.11, 0.22))
+
+func _draw_sky(vw: float, h: float) -> void:
+	# 3 段渐变：冷顶 → 中间灰蓝 → 地平暖带
+	var steps := 18
+	var mid_y := 250.0
+	for i in range(steps):
+		var y0 := mid_y * float(i) / float(steps)
+		var y1 := mid_y * float(i + 1) / float(steps)
+		draw_rect(Rect2(0, y0, vw, y1 - y0 + 1), C_SKY_TOP.lerp(C_SKY_MID, float(i) / float(steps)))
+	for i in range(steps):
+		var t0 := float(i) / float(steps)
+		var y0 := mid_y + (h - mid_y) * t0
+		var y1 := mid_y + (h - mid_y) * float(i + 1) / float(steps)
+		draw_rect(Rect2(0, y0, vw, y1 - y0 + 1), C_SKY_MID.lerp(C_SKY_WARM, t0))
+
+func _ellipse(center: Vector2, radii: Vector2, color: Color) -> void:
+	var pts := PackedVector2Array()
+	for i in range(28):
+		var a := TAU * float(i) / 28.0
+		pts.append(center + Vector2(cos(a) * radii.x, sin(a) * radii.y))
+	draw_colored_polygon(pts, color)
+
+func _draw_light_pool() -> void:
+	_ellipse(Vector2(250, 612), Vector2(210, 46), Color(1.0, 0.78, 0.43, 0.10))
+	_ellipse(Vector2(250, 612), Vector2(140, 30), Color(1.0, 0.78, 0.43, 0.10))
 
 func _draw_windows_glow() -> void:
 	for i in range(windows_lit):
@@ -1736,7 +1938,7 @@ func _draw_windows_glow() -> void:
 			draw_rect(Rect2(wins[i][0] - 4, wins[i][1] - 4, 24, 28), Color(1.0, 0.7, 0.37, 0.14))
 
 func _draw_cart() -> void:
-	draw_rect(Rect2(92, 604, 300, 12), Color(0, 0, 0, 0.3))
+	_ellipse(Vector2(240, 610), Vector2(150, 16), Color(0, 0, 0, 0.30))
 	draw_circle(Vector2(140, 600), 16, Color("#1a1410"))
 	draw_circle(Vector2(344, 600), 16, Color("#1a1410"))
 	draw_rect(Rect2(96, 516, 280, 84), C_CART)
@@ -1757,13 +1959,20 @@ func _draw_cart() -> void:
 	draw_rect(Rect2(360, 412, 4, 16), C_INK)
 	draw_rect(Rect2(352, 428, 20, 12), Color("#ffd890"))
 	draw_rect(Rect2(316, 428, 92, 96), Color(1.0, 0.78, 0.43, 0.10))
+	# 3 段蒸汽
+	for i in range(3):
+		var phase := fmod(t * 0.75 + float(i) * 0.33, 1.0)
+		var sx := 262.0 + float(i) * 14.0 + sin(t * 1.5 + float(i)) * 3.0
+		var sy := 406.0 - phase * 48.0
+		draw_circle(Vector2(sx, sy), 5.0 + phase * 5.0, Color(1, 1, 1, 0.22 * (1.0 - phase)))
 
 func _draw_customers() -> void:
 	for ci in range(queue.size()):
 		var c: Dictionary = queue[ci]
 		var x := 520.0 + ci * 128.0
 		var gy := 600.0
-		_draw_person(x, gy, String(c["kind"]))
+		var hop := clampf(float(c.get("hop", 0.0)) / 0.18, 0.0, 1.0)
+		_draw_person(x, gy - hop * 6.0, String(c["kind"]))
 		_text(Vector2(x, gy + 34), c["name"], 18, C_HUD, HORIZONTAL_ALIGNMENT_CENTER)
 		var order: Dictionary = c["order"]
 		var serv: Dictionary = c["served"]
@@ -1773,21 +1982,36 @@ func _draw_customers() -> void:
 			if need > 0:
 				lines.append({"id": String(id), "n": need})
 		var bh := 12 + lines.size() * 26
-		draw_rect(Rect2(x - 66, 380, 132, bh), C_CREAM)
-		draw_rect(Rect2(x - 66, 380, 132, bh), C_INK, false, 1.0)
+		var top := gy - 112.0 - bh
+		draw_rect(Rect2(x - 70, top, 140, bh), C_CREAM)
+		draw_rect(Rect2(x - 70, top, 140, bh), C_INK, false, 1.0)
+		# 尾巴指向人物
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(x - 5, top + bh), Vector2(x + 5, top + bh), Vector2(x, top + bh + 10),
+		]), C_CREAM)
+		draw_line(Vector2(x - 5, top + bh), Vector2(x, top + bh + 10), C_INK, 1.0)
+		draw_line(Vector2(x + 5, top + bh), Vector2(x, top + bh + 10), C_INK, 1.0)
 		for li in range(lines.size()):
 			var lid := String(lines[li]["id"])
+			var ly := top + 6.0 + li * 26.0
+			var key := String(_item(lid).get("serve_key", ""))
+			draw_rect(Rect2(x - 64, ly, 16, 16), Color(0.071, 0.102, 0.149, 0.82))
+			_text(Vector2(x - 56, ly + 13, ), key, 12, C_CREAM, HORIZONTAL_ALIGNMENT_CENTER)
 			var tex = _icon(lid)
 			if tex != null:
-				draw_texture_rect(tex, Rect2(x - 52, 392 + li * 26, 16, 16), false)
-				_text(Vector2(x - 30, 406 + li * 26), "%s×%d" % [_item_name(lid), int(lines[li]["n"])], 16, C_INK)
-			else:
-				_text(Vector2(x, 406 + li * 26), "%s×%d" % [_item_name(lid), int(lines[li]["n"])], 16, C_INK, HORIZONTAL_ALIGNMENT_CENTER)
+				draw_texture_rect(tex, Rect2(x - 44, ly, 16, 16), false)
+			_text(Vector2(x - 24, ly + 14), "%s×%d" % [_item_name(lid), int(lines[li]["n"])], 16, C_INK)
 		if ci == 0:
 			var p := clampf(float(c["patience"]) / float(c["max_patience"]), 0.0, 1.0)
-			draw_rect(Rect2(x - 40, 610, 80, 6), Color("#1a2432"))
+			draw_rect(Rect2(x - 40, 604, 80, 7), Color("#1a2432"))
 			var pc := Color("#5fbf88") if p > 0.5 else (Color("#e0b23a") if p > 0.25 else Color("#c8483a"))
-			draw_rect(Rect2(x - 40, 610, 80 * p, 6), pc)
+			draw_rect(Rect2(x - 40, 604, 80 * p, 7), pc)
+			draw_rect(Rect2(x - 40, 604, 80, 7), Color(0, 0, 0, 0.45), false, 1.0)
+	for f in floaters:
+		var k := clampf(float(f["t"]) / 0.7, 0.0, 1.0)
+		var col: Color = f["color"]
+		col.a = 1.0 - k
+		_text(Vector2(f["pos"].x, f["pos"].y - 26.0 * k), String(f["text"]), 20, col, HORIZONTAL_ALIGNMENT_CENTER)
 
 func _draw_person(x: float, gy: float, kind: String) -> void:
 	draw_rect(Rect2(x - 16, gy - 20, 6, 20), Color("#2a241c"))
@@ -1835,35 +2059,30 @@ func _settle_row(y: float, label: String, value: String, col: Color) -> float:
 
 
 func _draw_ending() -> void:
-	draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), Color(0.04, 0.07, 0.11, 0.70))
-	draw_rect(Rect2(120, 60, 1040, 600), C_PAPER)
-	draw_rect(Rect2(120, 60, 1040, 600), Color(0.16, 0.14, 0.11, 0.3), false, 2.0)
-	var titles := {"belong": "留下", "survive": "撑着", "fold": "收摊"}
-	_text(Vector2(160, 128), titles.get(ending, "结局"), 44, C_INK)
-	var para := ""
-	match ending:
-		"belong":
-			para = "「%s」这条街记住了你。房租交上了，王阿姨的孙子也记住了你家的蛋肠。你在老城区有了自己的一小片天地。" % shop_name
-		"survive":
-			para = "「%s」撑过来了。房租交上了，但这条街还没真正认识你。也许下次，记得给街坊多留一份蛋肠。" % shop_name
-		_:
-			para = "你把「%s」的摊子收了。钱不够交房租，这条街还没来得及记住你。" % shop_name
-	for i in range(_wrap(para, 960.0, 20).size()):
-		_text(Vector2(160, 190 + i * 28), _wrap(para, 960.0, 20)[i], 20, C_INK)
-	var y := 300
+	var vp := get_viewport_rect().size
+	draw_rect(Rect2(Vector2.ZERO, vp), Color(0.04, 0.07, 0.11, 0.70))
+	var card := Rect2(120, 76, vp.x - 240, 540)
+	draw_rect(card, C_PAPER)
+	draw_rect(card, Color(0.16, 0.14, 0.11, 0.3), false, 2.0)
+	_text(Vector2(160, 128), ending_title, 44, C_INK)
+	var width := card.size.x - 80.0
+	var y := 182.0
+	for line in _wrap(ending_para, width, 20):
+		_text(Vector2(160, y), line, 20, C_INK)
+		y += 28.0
+	y += 14.0
 	_text(Vector2(160, y), "回读", 20, C_SEAL)
-	y += 36
-	for l in story_log.slice(maxi(0, story_log.size() - 8)):
-		_text(Vector2(160, y), l, 18, C_INK)
-		y += 28
-	_text(Vector2(160, 570), "账：毛利 %s · 房租%s" % [_signed(income - cost), "已交" if rent_paid else "没交"], 20, C_INK)
-	var street := "街：王阿姨%s" % ("记得你送的蛋肠" if memory_gift else "还没记住你")
-	if zhou_paid:
-		street += " · 工地记得你"
-	if student_met:
-		street += " · 学生记得你"
-	_text(Vector2(160, 606), street + " · 口碑 %.1f" % rep, 20, C_INK)
-	_text(Vector2(640, 640), "R 或回车：重开", 22, C_SEAL, HORIZONTAL_ALIGNMENT_CENTER)
+	y += 34.0
+	for chain in ending_readback:
+		for line in _wrap(String(chain), width, 18):
+			_text(Vector2(160, y), line, 18, C_INK)
+			y += 26.0
+		y += 2.0
+	var axis_y := card.position.y + card.size.y - 118.0
+	_text(Vector2(160, axis_y), "账：毛利 %s · 房租%s" % [_signed(run_income - run_cost), "已交" if rent_paid else "没交"], 20, C_INK)
+	_text(Vector2(160, axis_y + 34), _street_axis(), 20, C_INK)
+	_text(Vector2(160, axis_y + 68), "自己：%s" % ending_identity, 20, C_INK)
+	_text(Vector2(vp.x / 2.0, card.position.y + card.size.y - 24), "R 或回车：重开", 22, C_SEAL, HORIZONTAL_ALIGNMENT_CENTER)
 
 func _draw_title() -> void:
 	_draw_street(false)
@@ -1872,7 +2091,10 @@ func _draw_title() -> void:
 	_text(Vector2(640, 320), "早餐店 · 三天", 28, Color("#d6dfe9"), HORIZONTAL_ALIGNMENT_CENTER)
 	_text(Vector2(640, 420), "Enter 开始", 26, C_PAPER, HORIZONTAL_ALIGNMENT_CENTER)
 	_text(Vector2(640, 480), "↑↓ 选行 · ←→ 调整 · 空格 开门 · M 静音", 18, Color("#b8c4d0"), HORIZONTAL_ALIGNMENT_CENTER)
-	_text(Vector2(640, 520), "1 蛋肠 · 2 肉肠 · 3 蛋肉肠", 18, Color("#b8c4d0"), HORIZONTAL_ALIGNMENT_CENTER)
+	var key_hint: Array = []
+	for it in items:
+		key_hint.append("%s %s" % [String(it.get("serve_key", "")), String(it.get("name", ""))])
+	_text(Vector2(640, 520), " · ".join(key_hint), 18, Color("#b8c4d0"), HORIZONTAL_ALIGNMENT_CENTER)
 
 func _draw_name() -> void:
 	_draw_street(false)

@@ -107,6 +107,18 @@ static func build(body_font: Font, pixel_font: Font) -> Theme:
 				sb.content_margin_right = 4
 		t.set_font_size(&"font_size", pair[0], 16)
 
+	# CommitSel: 今日承诺的选中态——纸底 + 朱红左竖条，把实底红留给唯一的主动作（开门）。
+	_button_type(t, &"CommitSel", Palette.PAPER_ALT, Palette.SEAL_TEXT, false, Palette.SEAL)
+	for sname in [&"normal", &"hover", &"pressed", &"disabled", &"focus"]:
+		var sb2 := t.get_stylebox(sname, &"CommitSel") as StyleBoxFlat
+		if sb2 != null:
+			sb2.set_content_margin_all(2)
+			sb2.content_margin_left = 8
+			sb2.content_margin_right = 6
+			sb2.border_width_left = 3
+			sb2.border_color = Palette.SEAL
+	t.set_font_size(&"font_size", &"CommitSel", 16)
+
 	var bar_bg := _flat(Palette.PAPER_ALT)
 	var bar_fill := _flat(Palette.SEAL)
 	t.set_stylebox(&"background", &"ProgressBar", bar_bg)
@@ -183,3 +195,4 @@ static func apply_scale(t: Theme, ui: float) -> void:
 		t.set_font_size(&"font_size", name, roundi(20.0 * ui))
 	t.set_font_size(&"font_size", &"Compact", maxi(14, roundi(16.0 * ui)))
 	t.set_font_size(&"font_size", &"CompactPrimary", maxi(14, roundi(16.0 * ui)))
+	t.set_font_size(&"font_size", &"CommitSel", maxi(14, roundi(16.0 * ui)))

@@ -1,0 +1,21 @@
+section	strategy	scheme	tag	runs	day	commit_id	rent_pct	kept_pct	keep_pct	shrewd_pct	survive_pct	fold_pct	vol_pct	margin_pct	nostock_pct	commit_pct	commit_done	commit_broken	guest_done	guest_broken	avg_money	avg_income	avg_cost	avg_gross	avg_sold	avg_sold_total	egg_sold	meat_sold	mixed_sold	double_egg_sold	double_meat_sold	stockout_avg	protect_pct
+summary	守诺	default	2秒1份	200			100.0	0.0	100.0	0.0	0.0	0.0		90.5	44.5	75.2	451	149	769	31	70.76	275.35	149.00	126.35	14.5	42.1	10.8	9.4	16.7	3.0	2.2	9.27	0.0
+day	守诺	default	2秒1份	200	1	margin										96.0								48.90	13.8		4.6	3.4	3.5	1.4	0.8	0.82	
+day	守诺	default	2秒1份	200	2	nostock										44.5								34.33	13.8		2.9	2.6	6.8	0.8	0.7	0.91	
+day	守诺	default	2秒1份	200	3	margin										85.0								43.12	14.5		3.3	3.4	6.4	0.8	0.7	7.54	
+summary	被留下	default	2秒1份	200			0.0	100.0	0.0	0.0	0.0	0.0	56.7			56.7	340	260	771	29	85.60	74.25	84.63	-10.39	7.0	24.8	6.6	4.0	12.4	1.1	0.5	34.21	100.0
+day	被留下	default	2秒1份	200	1	volume										70.5								8.62	10.2		4.0	2.7	2.1	0.9	0.5	9.69	
+day	被留下	default	2秒1份	200	2	volume										99.5								-9.72	7.6		1.5	0.7	5.3	0.1	0.0	8.66	
+day	被留下	default	2秒1份	200	3	volume										0.0								-9.28	7.0		1.2	0.7	5.0	0.1	0.0	15.86	
+summary	精明	default	2秒1份	200			40.0	0.0	0.0	40.0	0.0	60.0		20.0		20.0	119	477	0	396	49.16	85.35	67.02	18.33	2.1	6.9	0.0	5.8	0.0	0.0	1.1	14.54	86.5
+day	精明	default	2秒1份	200	1	margin										32.0								13.83	2.8		0.0	2.3	0.0	0.0	0.4	6.41	
+day	精明	default	2秒1份	200	2	margin										9.0								0.28	2.0		0.0	1.7	0.0	0.0	0.3	3.42	
+day	精明	default	2秒1份	196	3	margin										18.9								4.31	2.2		0.0	1.8	0.0	0.0	0.4	4.81	
+summary	撑着	default	2秒1份	200			100.0	0.0	0.0	0.0	100.0	0.0	91.3			91.3	548	52	0	0	44.16	190.71	108.03	82.68	11.2	33.3	11.4	9.2	7.0	3.3	2.3	8.74	1.5
+day	撑着	default	2秒1份	200	1	volume										92.5								35.39	11.9		4.3	3.1	2.7	1.2	0.7	4.17	
+day	撑着	default	2秒1份	200	2	volume										100.0								20.20	10.2		3.2	3.0	2.1	1.1	0.8	0.76	
+day	撑着	default	2秒1份	200	3	volume										81.5								27.08	11.2		4.0	3.1	2.2	1.1	0.8	3.83	
+summary	收摊	default	2秒1份	200			0.0	0.0	0.0	0.0	0.0	100.0			0.0	0.0	0	600	0	0	91.64	45.03	35.84	9.19	4.0	11.7	5.3	3.4	1.9	0.8	0.3	28.51	100.0
+day	收摊	default	2秒1份	200	1	nostock										0.0								4.18	4.0		1.9	1.1	0.7	0.2	0.1	12.79	
+day	收摊	default	2秒1份	200	2	nostock										0.0								1.90	3.8		1.6	1.1	0.6	0.3	0.1	5.83	
+day	收摊	default	2秒1份	200	3	nostock										0.0								3.12	4.0		1.9	1.1	0.6	0.3	0.1	9.89	

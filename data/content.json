@@ -245,5 +245,47 @@
       "cold": ["明天要降温，记得多备蛋肠。", "明天可能冷一阵。"],
       "clear": ["明天看着是晴天。", "明天应该是个好天。"]
     }
-  }
+  },
+  "endings": [
+    {
+      "id": "kept_by_street",
+      "priority": 50,
+      "title": "被街坊留下",
+      "conditions": {"rent_paid": false, "commitments_done_min": 2},
+      "para": "「{shop}」的房租没交上，可王阿姨、老周他们凑了钱。这条街没让你走。",
+      "identity": "老好人"
+    },
+    {
+      "id": "keep_promise",
+      "priority": 40,
+      "title": "守诺的街坊店",
+      "conditions": {"rent_paid": true, "commitments_done_min": 2},
+      "para": "「{shop}」交上了房租，也守住了一个个答应过街坊的小事。你在这条街上有了名字。",
+      "identity": "手艺人"
+    },
+    {
+      "id": "shrewd",
+      "priority": 30,
+      "title": "精明的过客",
+      "conditions": {"rent_paid": true, "commitments_broken_min": 2},
+      "para": "「{shop}」赚到了钱，房租也交上了。只是那些答应过的事，多半没兑现。",
+      "identity": "生意人"
+    },
+    {
+      "id": "survive",
+      "priority": 20,
+      "title": "撑着",
+      "conditions": {"rent_paid": true},
+      "para": "「{shop}」撑过来了。房租交上了，但这条街还没真正认识你。",
+      "identity": "普通人"
+    },
+    {
+      "id": "fold",
+      "priority": 0,
+      "title": "收摊",
+      "conditions": {},
+      "para": "你把「{shop}」的摊子收了。钱不够交房租，这条街还没来得及记住你。",
+      "identity": "普通人"
+    }
+  ]
 }

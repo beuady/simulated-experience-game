@@ -61,6 +61,7 @@ var svc_bar: ProgressBar
 var svc_rent: Label
 var svc_bonus: Label
 var svc_reserve: Label
+var svc_key_hint: Label
 var key_row: HBoxContainer
 
 var toast_panel: PanelContainer
@@ -68,10 +69,12 @@ var toast_label: Label
 var toast_tween: Tween
 
 var settle: Control
+var settle_card: PanelContainer
 var settle_title: Label
 var settle_gross: Label
 var settle_rows: Array = []
 var settle_logs: Array = []
+var settle_rent: Label
 var settle_forecast: Label
 var settle_hint: Label
 var stamp: PanelContainer
@@ -505,12 +508,12 @@ func _build_service() -> void:
 		b.custom_minimum_size = Vector2(72, 44)
 		key_row.add_child(b)
 	service_box.add_child(key_row)
-	var hint := _label("", &"Micro")
+	svc_key_hint = _label("", &"Micro")
 	var parts: Array = []
 	for it in main.items:
 		parts.append("%s %s" % [String(it.get("serve_key", "")), String(it.get("name", ""))])
-	hint.text = " · ".join(parts)
-	service_box.add_child(hint)
+	svc_key_hint.text = " · ".join(parts)
+	service_box.add_child(svc_key_hint)
 
 func _build_toast() -> void:
 	toast_panel = PanelContainer.new()
@@ -549,6 +552,7 @@ func _build_settle() -> void:
 	card.offset_right = 380
 	card.offset_top = -310
 	card.offset_bottom = 310
+	settle_card = card
 	settle.add_child(card)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
@@ -594,6 +598,8 @@ func _build_settle() -> void:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		v.add_child(l)
 		settle_logs.append(l)
+	settle_rent = _label("", &"Sub")
+	v.add_child(settle_rent)
 	settle_forecast = _label("", &"Sub")
 	settle_forecast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	v.add_child(settle_forecast)
@@ -713,6 +719,9 @@ func _sync_scale(force: bool) -> void:
 	var s := minf(win.x / W, win.y / H)
 	var ui := clampf(1.0 / maxf(s, 0.01), 1.0, 2.0)
 	var comp := win.y < 480.0
+	if comp:
+		# 紧凑窗口不把字号放到 1.85：829×390 上一屏放不下 7 字段 + 请求。
+		ui = minf(ui, 1.3)
 	if not force and is_equal_approx(ui, ui_scale) and comp == compact and is_equal_approx(s, last_s):
 		return
 	ui_scale = ui
@@ -726,16 +735,44 @@ func _sync_scale(force: bool) -> void:
 	ledger.offset_left = -panel
 	ledger.offset_right = 0
 	footer_hint.visible = not comp
-	key_row.visible = not comp
+	key_row.visible = true
+	if svc_key_hint != null:
+		svc_key_hint.visible = not comp
 	ledger_vbox.add_theme_constant_override("separation", 6 if comp else 8)
 	for row in field_rows:
 		row["minus"].custom_minimum_size = Vector2(32, 24) * ui
 		row["plus"].custom_minimum_size = Vector2(32, 24) * ui
 	open_button.custom_minimum_size.y = 52.0 * ui
+	if settle_card != null:
+		var ch := 370.0 if comp else 620.0
+		settle_card.custom_minimum_size = Vector2(760, ch)
+		settle_card.offset_top = -ch / 2.0
+		settle_card.offset_bottom = ch / 2.0
+	_apply_settle_compact(comp)
 	for b in key_row.get_children():
 		if b is Button:
-			b.custom_minimum_size = Vector2(72, 44) * ui
+			b.custom_minimum_size = Vector2(72, 36) if comp else Vector2(72, 44) * ui
 	rent_bar.custom_minimum_size.y = 8.0 * ui
+
+## 紧凑窗口（844×390）结算卡：字号压到能塞进 370px 卡片。
+func _apply_settle_compact(comp: bool) -> void:
+	var pairs := [[settle_title, 20], [settle_gross, 22], [settle_rent, 13], [settle_forecast, 13], [settle_hint, 15]]
+	for pair in pairs:
+		if comp:
+			pair[0].add_theme_font_size_override("font_size", pair[1])
+		else:
+			pair[0].remove_theme_font_size_override("font_size")
+	for row in settle_rows:
+		for k in ["label", "value"]:
+			if comp:
+				row[k].add_theme_font_size_override("font_size", 14)
+			else:
+				row[k].remove_theme_font_size_override("font_size")
+	for l in settle_logs:
+		if comp:
+			l.add_theme_font_size_override("font_size", 12)
+		else:
+			l.remove_theme_font_size_override("font_size")
 
 # ---- Refresh (只读状态) ------------------------------------------------------------------
 
@@ -827,7 +864,7 @@ func _refresh_prep() -> void:
 		var sel := cid == String(main.daily_commitment_id)
 		var b: Button = entry["button"]
 		b.text = String(cc.get("name", cid))
-		b.theme_type_variation = &"CompactPrimary" if sel else &"Compact"
+		b.theme_type_variation = &"CommitSel" if sel else &"Compact"
 	var cur: Dictionary = main._commitment()
 	commit_desc.text = ("%s → %s" % [main._commit_desc(cur), main._commit_reward_text(cur)]) if not cur.is_empty() else ""
 	commit_hint.text = String(cur.get("hint", "")) if not compact else ""
@@ -868,8 +905,13 @@ func _refresh_prep() -> void:
 
 func _refresh_service() -> void:
 	_refresh_header()
-	svc_income.text = "收入 +%s" % main._yuan(main.income)
-	svc_cost.text = "成本 −%s" % main._yuan(main.cost)
+	if compact:
+		svc_income.text = "收入 +%s\n成本 −%s" % [main._yuan(main.income), main._yuan(main.cost)]
+		svc_cost.visible = false
+	else:
+		svc_income.text = "收入 +%s" % main._yuan(main.income)
+		svc_cost.text = "成本 −%s" % main._yuan(main.cost)
+		svc_cost.visible = true
 	svc_gross.text = "毛利 %s" % main._signed(int(main.income) - int(main.cost))
 	svc_gross.add_theme_color_override("font_color", Palette.GOOD if int(main.income) - int(main.cost) >= 0 else Palette.BAD)
 	for entry in stock_tiles:
@@ -897,16 +939,19 @@ func _refresh_service() -> void:
 			var tex = main._icon(String(L.get("item", "")))
 			row["icon"].texture = tex
 			row["icon"].visible = tex != null
-			row["row"].visible = true
+			row["row"].visible = not (compact and i < 4)
 		else:
 			row["row"].visible = false
-	svc_today.text = "今日 %d/%d" % [int(main.sold), int(main.target)]
-	svc_rep.text = "口碑 %.1f" % float(main.rep)
+	svc_today.text = ("%d/%d" % [int(main.sold), int(main.target)]) if compact else ("今日 %d/%d" % [int(main.sold), int(main.target)])
+	svc_rep.text = ("%.1f" % float(main.rep)) if compact else ("口碑 %.1f" % float(main.rep))
 	svc_bar.value = 100.0 * float(main.sold) / float(maxi(1, int(main.target)))
 	var rent: int = maxi(0, main._b_fen("rent", 105.0) - int(main.rent_cut))
 	var days := int(main.balance.get("days", 3))
 	var left := days - int(main.day)
-	svc_rent.text = ("房租 第%d天 %s（还有%d天）" % [days, main._yuan(rent), left]) if left > 0 else ("今天交房租 %s" % main._yuan(rent))
+	if compact:
+		svc_rent.text = ("房租 %s · 还有%d天" % [main._yuan(rent), left]) if left > 0 else ("今天交房租 %s" % main._yuan(rent))
+	else:
+		svc_rent.text = ("房租 第%d天 %s（还有%d天）" % [days, main._yuan(rent), left]) if left > 0 else ("今天交房租 %s" % main._yuan(rent))
 	var c: Dictionary = main._commitment()
 	if not c.is_empty():
 		var p: Dictionary = main._commit_progress(c)
@@ -953,6 +998,7 @@ func _refresh_settle() -> void:
 	for id in main.item_ids:
 		var nm := String(main._item(String(id)).get("short", id))
 		sold_parts.append("%s%d" % [nm, int(main.sold_by_item.get(id, 0))])
+	var sold_text := ("%d 份" % int(main.sold_total_today())) if compact else " · ".join(sold_parts)
 	var guest_parts: Array = []
 	for a in main.accepted:
 		if int(a.get("last_day", -1)) == int(main.day):
@@ -963,7 +1009,7 @@ func _refresh_settle() -> void:
 		["收入", "+" + main._yuan(main.income), Palette.GOOD],
 		["成本", "−" + main._yuan(main.cost), Palette.BAD],
 		["剩货", ("%d 份 · 白花 %s" % [int(main.leftover), main._yuan(main.leftover_cost)]) if int(main.leftover) > 0 else "0 份", Palette.BAD if int(main.leftover) > 0 else Palette.INK_SOFT],
-		["卖出", " · ".join(sold_parts), Palette.INK_SOFT],
+		["卖出", sold_text, Palette.INK_SOFT],
 		["今日承诺", commit_row, Palette.GOOD if commit_ok else Palette.INK_SOFT],
 		["街坊承诺", guest_row, Palette.INK_SOFT],
 		["手上", main._yuan(main.money), Palette.INK],
@@ -991,6 +1037,10 @@ func _refresh_settle() -> void:
 			settle_logs[i].visible = true
 		else:
 			settle_logs[i].visible = false
+	var rent_now: int = maxi(0, main._b_fen("rent", 105.0) - int(main.rent_cut))
+	var rent_gap: int = maxi(0, rent_now - int(main.money))
+	settle_rent.text = ("房租 %s：还差 %s" % [main._yuan(rent_now), main._yuan(rent_gap)]) if rent_gap > 0 else ("房租 %s：够了" % main._yuan(rent_now))
+	settle_rent.add_theme_color_override("font_color", Palette.SEAL_TEXT if rent_gap > 0 else Palette.GOOD)
 	settle_forecast.visible = String(main.forecast_text) != ""
 	settle_forecast.text = "明日预报：%s" % main.forecast_text
 	settle_hint.text = "回车 → " + ("下一天" if int(main.day) < int(main.balance.get("days", 3)) else "交房租")
