@@ -29,6 +29,7 @@ var event_note: Label
 
 var prep_box: VBoxContainer
 var item_costs: Array = []
+var item_rows: Array = []
 var field_rows: Array = []
 var goal_label: Label
 var goal_count: Label
@@ -141,8 +142,7 @@ func _load_font(path: String, smooth: bool) -> Font:
 
 func _build_root() -> void:
 	root = Control.new()
-	root.set_anchors_preset(Control.PRESET_TOP_LEFT)
-	root.position = Vector2.ZERO
+	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = theme
 	add_child(root)
@@ -214,12 +214,14 @@ func _build_ledger() -> void:
 
 	event_box = HBoxContainer.new()
 	event_box.add_theme_constant_override("separation", 8)
+	event_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	event_accent = ColorRect.new()
 	event_accent.custom_minimum_size = Vector2(4, 40)
 	event_accent.color = Color.TRANSPARENT
 	event_box.add_child(event_accent)
 	var ev_v := VBoxContainer.new()
 	ev_v.add_theme_constant_override("separation", 2)
+	ev_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	event_name = _label("", &"BodyStrong")
 	event_note = _label("", &"Sub")
 	event_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -243,6 +245,7 @@ func _build_ledger() -> void:
 		row.add_child(cost)
 		prep_box.add_child(row)
 		item_costs.append(cost)
+		item_rows.append(row)
 
 	for i in range(5):
 		var row := HBoxContainer.new()
@@ -267,7 +270,7 @@ func _build_ledger() -> void:
 		row.add_child(minus)
 		row.add_child(plus)
 		prep_box.add_child(row)
-		field_rows.append({"accent": accent, "label": lab, "value": val})
+		field_rows.append({"accent": accent, "label": lab, "value": val, "minus": minus, "plus": plus})
 
 	var goal_row := HBoxContainer.new()
 	goal_label = _label("", &"Body")
@@ -587,25 +590,32 @@ func _sync_scale(force: bool) -> void:
 	if win.x <= 0 or win.y <= 0:
 		return
 	var s := minf(win.x / W, win.y / H)
-	var ui := clampf(s, 1.0, 2.0)
+	var ui := clampf(1.0 / maxf(s, 0.01), 1.0, 2.0)
 	var comp := win.y < 480.0
 	if not force and is_equal_approx(ui, ui_scale) and comp == compact and is_equal_approx(s, last_s):
 		return
 	ui_scale = ui
 	compact = comp
 	last_s = s
-	# aspect="expand" adds no letterbox: inverse scale only, and the UI root
-	# spans the window in screen pixels, so the ledger stays at the top-right.
-	var safe_s := maxf(s, 0.01)
-	transform = Transform2D.IDENTITY.scaled(Vector2.ONE / safe_s)
-	root.size = win
+	# Keep the canvas in 1280x720 logical space; compensate small windows by
+	# enlarging UI units instead of transforming the layer (works with aspect=keep).
+	transform = Transform2D.IDENTITY
 	ZaodianTheme.apply_scale(theme, ui)
 	var panel := (340.0 if comp else 440.0) * ui
 	ledger.offset_left = -panel
 	ledger.offset_right = 0
 	footer_hint.visible = not comp
 	key_row.visible = not comp
-	ledger_vbox.add_theme_constant_override("separation", 8 if comp else 12)
+	ledger_vbox.add_theme_constant_override("separation", 6 if comp else 12)
+	for row in field_rows:
+		row["minus"].custom_minimum_size = Vector2(48, 40) * ui
+		row["plus"].custom_minimum_size = Vector2(48, 40) * ui
+	open_button.custom_minimum_size.y = 52.0 * ui
+	for b in key_row.get_children():
+		if b is Button:
+			b.custom_minimum_size = Vector2(108, 44) * ui
+	goal_bar.custom_minimum_size.y = 8.0 * ui
+	rent_bar.custom_minimum_size.y = 8.0 * ui
 
 # ---- Refresh (只读状态) ------------------------------------------------------------------
 
@@ -625,7 +635,6 @@ func refresh() -> void:
 	choice_layer.visible = has_choice
 	if show_ledger:
 		var sb = ledger.get_theme_stylebox("panel")
-		print("RUNTIME ledger sb=", sb, " bg=", (sb.bg_color if sb is StyleBoxFlat else "na"), " settle=", settle.visible, " choice=", choice_layer.visible, " portrait=", portrait.visible, " toast=", toast_panel.visible)
 		_refresh_hud()
 		prep_box.visible = phase == main.Phase.PREP
 		service_box.visible = phase == main.Phase.SERVICE
@@ -644,15 +653,23 @@ func _refresh_hud() -> void:
 	hud_money.text = "手头 %s" % main._yuan(main.money)
 	hud_day.text = "第 %d 天 · %s" % [main.day, main.morning_event.get("name", "晴")]
 	hud_stock.text = "在库 蛋%d · 肉%d" % [main.stock_egg, main.stock_meat]
-	print("HUD money='", hud_money.text, "' vis=", hud_money.visible, " pos=", hud_money.global_position, " size=", hud_money.size, " font=", hud_money.get_theme_font_size(&"font_size"))
 
-func _refresh_prep() -> void:
+func _refresh_header() -> void:
 	header_name.text = String(main.shop_name)
 	header_day.text = "第 %d 天" % main.day
 	var ev: Dictionary = main.morning_event
-	event_name.text = "%s · %s" % [ev.get("name", ""), ev.get("note", "")]
+	event_name.text = String(ev.get("name", ""))
+	event_note.text = "%s · 进价 ×%.1f" % [ev.get("note", ""), float(main.cost_mul)]
 	var risky := float(ev.get("cust", 1.0)) < 1.0 or float(ev.get("cost", 1.0)) > 1.0
 	event_accent.color = Palette.BAD if risky else Color.TRANSPARENT
+
+func _refresh_prep() -> void:
+	_refresh_header()
+	event_note.visible = not compact
+	goal_bar.visible = not compact
+	rent_bar.visible = not compact
+	for i in range(item_rows.size()):
+		item_rows[i].visible = not compact
 	var costs: Array = [
 		"成本 %s · 1蛋 · 赚 %s" % [main._yuan(main._unit_cost("egg")), main._yuan(main.egg_price - main._unit_cost("egg"))],
 		"成本 %s · 1肉 · 赚 %s" % [main._yuan(main._unit_cost("meat")), main._yuan(main.meat_price - main._unit_cost("meat"))],
@@ -660,12 +677,13 @@ func _refresh_prep() -> void:
 	]
 	for i in range(3):
 		item_costs[i].text = costs[i]
+		item_costs[i].visible = not compact
 	var fs: Array = main._fields()
 	for i in range(mini(fs.size(), field_rows.size())):
 		var f: Dictionary = fs[i]
 		var k: String = f["key"]
 		var row: Dictionary = field_rows[i]
-		row["label"].text = String(f["label"])
+		row["label"].text = (["蛋肠价", "蛋肠备", "肉肠价", "肉肠备", "蛋肉价"][i] if compact else String(f["label"]))
 		if k.ends_with("price"):
 			row["value"].text = main._yuan(int(main.get(k)))
 		else:
@@ -685,9 +703,13 @@ func _refresh_prep() -> void:
 	rent_gap.add_theme_color_override("font_color", Palette.BAD if gap > 0 else Palette.GOOD)
 	rent_bar.value = 100.0 * minf(1.0, float(main.money) / float(maxi(1, rent)))
 	footer_hint.visible = not compact
-	open_button.disabled = int(main.money) < int(main._prep_cost())
+	var prep_cost := int(main._prep_cost())
+	var daily_cost := int(main._daily_cost())
+	open_button.disabled = int(main.money) < prep_cost + daily_cost
+	open_button.text = ("开门 · %s（含出摊 %s）" % [main._yuan(prep_cost + daily_cost), main._yuan(daily_cost)]) if not compact else ("开门 · %s" % main._yuan(prep_cost + daily_cost))
 
 func _refresh_service() -> void:
+	_refresh_header()
 	svc_income.text = "收入 +%s" % main._yuan(main.income)
 	svc_cost.text = "成本 −%s" % main._yuan(main.cost)
 	svc_gross.text = "毛利 %s" % main._signed(int(main.income) - int(main.cost))

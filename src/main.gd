@@ -105,6 +105,7 @@ func _ready() -> void:
 		if a.begins_with("--winsize="):
 			var wh := a.substr(10).split("x")
 			if wh.size() == 2:
+				get_window().mode = Window.MODE_WINDOWED
 				get_window().size = Vector2i(int(wh[0]), int(wh[1]))
 		elif a == "--state=prep":
 			phase = Phase.PREP
@@ -196,9 +197,9 @@ func reset_run() -> void:
 	rng.seed = 1
 	day = 1
 	money = _b_fen("start_money", 45.0)
-	egg_price = _b_fen("egg_price", 4.5)
-	meat_price = _b_fen("meat_price", 6.5)
-	mixed_price = _b_fen("mixed_price", 7.5)
+	egg_price = _b_fen("egg_price", 5.0)
+	meat_price = _b_fen("meat_price", 5.0)
+	mixed_price = _b_fen("mixed_price", 6.0)
 	stock_egg = int(balance.get("start_stock_egg", 8))
 	stock_meat = int(balance.get("start_stock_meat", 6))
 	rep = _b("rep_start", 2.5)
@@ -356,6 +357,9 @@ func _mixed_unit_cost() -> int:
 func _prep_cost() -> int:
 	return stock_egg * _unit_cost("egg") + stock_meat * _unit_cost("meat")
 
+func _daily_cost() -> int:
+	return _b_fen("daily_cost", 3.0)
+
 func _price_dev() -> float:
 	var egg_ref := maxf(1.0, _b("egg_price", 4.5) * 100.0)
 	var meat_ref := maxf(1.0, _b("meat_price", 6.5) * 100.0)
@@ -381,11 +385,13 @@ func _forecast() -> int:
 
 func _open_shop() -> void:
 	var c := _prep_cost()
-	if c > money:
-		_flash("钱不够备货。")
+	var daily := _daily_cost()
+	var total := c + daily
+	if total > money:
+		_flash("钱不够备货和出摊。")
 		return
-	money -= c
-	cost += c
+	money -= total
+	cost += total
 	var rows := [["蛋", "stock_egg", "egg"], ["肉", "stock_meat", "meat"]]
 	for row in rows:
 		var n: int = int(get(row[1]))
@@ -393,6 +399,8 @@ func _open_shop() -> void:
 			_line("备料 %s %d ×%s" % [row[0], n, _yuan(_unit_cost(row[2]))], -n * _unit_cost(row[2]))
 	if c == 0:
 		_line("没有备货，直接开门", 0)
+	if daily > 0:
+		_line("出摊成本（餐盒 · 煤气）", -daily)
 	var fee := int(morning_event.get("fee", 0))
 	if fee > 0:
 		money -= fee
