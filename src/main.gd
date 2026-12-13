@@ -102,7 +102,11 @@ func _ready() -> void:
 	_load_sfx()
 	reset_run()
 	for a in OS.get_cmdline_user_args():
-		if a == "--state=prep":
+		if a.begins_with("--winsize="):
+			var wh := a.substr(10).split("x")
+			if wh.size() == 2:
+				get_window().size = Vector2i(int(wh[0]), int(wh[1]))
+		elif a == "--state=prep":
 			phase = Phase.PREP
 		elif a == "--state=service":
 			phase = Phase.PREP
@@ -882,8 +886,9 @@ func _draw() -> void:
 			_draw_ending()
 
 func _draw_street(dim: bool) -> void:
-	draw_rect(Rect2(0, 0, W, 440), C_SKY)
-	draw_rect(Rect2(0, 330, W, 110), C_SKY_WARM)
+	var vw := get_viewport_rect().size.x
+	draw_rect(Rect2(0, 0, vw, 440), C_SKY)
+	draw_rect(Rect2(0, 330, vw, 110), C_SKY_WARM)
 	var blds := [[0, 184, 144], [144, 244, 112], [256, 144, 172], [428, 284, 124], [552, 208, 148], [700, 264, 116]]
 	for b in blds:
 		draw_rect(Rect2(b[0], 440 - b[1], b[2], b[1]), C_BLDG)
@@ -892,12 +897,12 @@ func _draw_street(dim: bool) -> void:
 	for i in range(wins.size()):
 		var on := i < windows_lit
 		draw_rect(Rect2(wins[i][0], wins[i][1], 16, 20), C_WIN_ON if on else C_WIN_OFF)
-	draw_rect(Rect2(0, 440, W, 280), C_ROAD)
-	draw_rect(Rect2(0, 440, W, 6), Color("#6a7684"))
+	draw_rect(Rect2(0, 440, vw, 280), C_ROAD)
+	draw_rect(Rect2(0, 440, vw, 6), Color("#6a7684"))
 	_draw_cart()
 	_draw_windows_glow()
 	if dim:
-		draw_rect(Rect2(0, 0, W, H), Color(0.04, 0.07, 0.11, 0.22))
+		draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), Color(0.04, 0.07, 0.11, 0.22))
 
 func _draw_windows_glow() -> void:
 	for i in range(windows_lit):
@@ -1001,7 +1006,7 @@ func _settle_row(y: float, label: String, value: String, col: Color) -> float:
 
 
 func _draw_ending() -> void:
-	draw_rect(Rect2(0, 0, W, H), Color(0.04, 0.07, 0.11, 0.70))
+	draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), Color(0.04, 0.07, 0.11, 0.70))
 	draw_rect(Rect2(120, 60, 1040, 600), C_PAPER)
 	draw_rect(Rect2(120, 60, 1040, 600), Color(0.16, 0.14, 0.11, 0.3), false, 2.0)
 	var titles := {"belong": "留下", "survive": "撑着", "fold": "收摊"}
@@ -1033,7 +1038,7 @@ func _draw_ending() -> void:
 
 func _draw_title() -> void:
 	_draw_street(false)
-	draw_rect(Rect2(0, 0, W, H), Color(0.04, 0.07, 0.11, 0.55))
+	draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), Color(0.04, 0.07, 0.11, 0.55))
 	_text(Vector2(640, 240), "早点", 104, C_PAPER, HORIZONTAL_ALIGNMENT_CENTER)
 	_text(Vector2(640, 320), "早餐店 · 三天", 28, Color("#d6dfe9"), HORIZONTAL_ALIGNMENT_CENTER)
 	_text(Vector2(640, 420), "Enter 开始", 26, C_PAPER, HORIZONTAL_ALIGNMENT_CENTER)
@@ -1042,5 +1047,5 @@ func _draw_title() -> void:
 
 func _draw_name() -> void:
 	_draw_street(false)
-	draw_rect(Rect2(0, 0, W, H), Color(0.04, 0.07, 0.11, 0.35))
+	draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), Color(0.04, 0.07, 0.11, 0.35))
 

@@ -582,7 +582,8 @@ func _build_portrait() -> void:
 # ---- Scale (方案 A：UI 层反向缩放) --------------------------------------------------------
 
 func _sync_scale(force: bool) -> void:
-	var win := get_window().size
+	var factor := maxf(1.0, DisplayServer.screen_get_scale())
+	var win := Vector2(get_window().size) / factor
 	if win.x <= 0 or win.y <= 0:
 		return
 	var s := minf(win.x / W, win.y / H)
@@ -593,8 +594,11 @@ func _sync_scale(force: bool) -> void:
 	ui_scale = ui
 	compact = comp
 	last_s = s
-	transform = Transform2D.IDENTITY.scaled(Vector2.ONE / maxf(s, 0.01))
-	root.size = Vector2(win)
+	# aspect="expand" adds no letterbox: inverse scale only, and the UI root
+	# spans the window in screen pixels, so the ledger stays at the top-right.
+	var safe_s := maxf(s, 0.01)
+	transform = Transform2D.IDENTITY.scaled(Vector2.ONE / safe_s)
+	root.size = win
 	ZaodianTheme.apply_scale(theme, ui)
 	var panel := (340.0 if comp else 440.0) * ui
 	ledger.offset_left = -panel
@@ -640,6 +644,7 @@ func _refresh_hud() -> void:
 	hud_money.text = "手头 %s" % main._yuan(main.money)
 	hud_day.text = "第 %d 天 · %s" % [main.day, main.morning_event.get("name", "晴")]
 	hud_stock.text = "在库 蛋%d · 肉%d" % [main.stock_egg, main.stock_meat]
+	print("HUD money='", hud_money.text, "' vis=", hud_money.visible, " pos=", hud_money.global_position, " size=", hud_money.size, " font=", hud_money.get_theme_font_size(&"font_size"))
 
 func _refresh_prep() -> void:
 	header_name.text = String(main.shop_name)
