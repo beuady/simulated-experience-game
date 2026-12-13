@@ -185,10 +185,10 @@ addEventListener('resize', () => { if (nameShown) positionNameLayer(); });
 
 // ---- Game state -------------------------------------------------------------------------
 const FIELDS = [
-  { key: 'priceSoy', label: '豆浆 价格', step: 50, min: 100, max: 800 },
-  { key: 'stockSoy', label: '豆浆 备货', step: 1, min: 0, max: 99, stock: true },
-  { key: 'priceBun', label: '包子 价格', step: 50, min: 100, max: 800 },
-  { key: 'stockBun', label: '包子 备货', step: 1, min: 0, max: 99, stock: true },
+  { key: 'priceSoy', label: '价格', step: 50, min: 100, max: 800 },
+  { key: 'stockSoy', label: '备货', step: 1, min: 0, max: 99, stock: true },
+  { key: 'priceBun', label: '价格', step: 50, min: 100, max: 800 },
+  { key: 'stockBun', label: '备货', step: 1, min: 0, max: 99, stock: true },
 ];
 const NAMES = ['老陈', '阿芳', '小周', '老赵', '大叔', '小吴', '阿强', '老孙', '娟姐'];
 const f2 = n => (n / 100).toFixed(2);
@@ -402,13 +402,16 @@ function protectionStep(rent) {
   if (state.protection >= 2) { finish(); return; }
   state.protection++;
   const grant = rng() < tune.protectionChance;
-  const amt = Math.round((grant ? tune.protectionGrant : tune.protectionLucky) * 100);
+  const cap = Math.round((grant ? tune.protectionGrant : tune.protectionLucky) * 100);
+  const shortfall = Math.max(0, rent - state.money);
+  const amt = Math.min(shortfall, cap);
   state.money += amt;
   addLine(grant ? '街坊凑的钱' : '老客多给的钱', amt);
-  log(`第${state.day}天：钱不够，${grant ? '街坊们凑了钱' : '一位老客多给了钱'}（${yuan(amt)}，新手保护 ${state.protection}/2）。`);
+  log(`第${state.day}天：钱不够，${grant ? '街坊们凑了' : '一位老客多给了'} ${yuan(amt)}（新手保护 ${state.protection}/2）。`);
+  const after = Math.max(0, rent - state.money);
   openChoice(
-    grant ? `房租还差 ${yuan(rent - (state.money - amt))}。街坊们凑了 ${yuan(amt)} 塞给你。` :
-            `房租还差 ${yuan(rent - (state.money - amt))}。一位老客多给了 ${yuan(amt)}。`,
+    after > 0 ? `${grant ? '街坊们凑了' : '一位老客多给了'} ${yuan(amt)}，房租还差 ${yuan(after)}。`
+              : `${grant ? '街坊们凑了' : '一位老客多给了'} ${yuan(amt)}，刚好够交房租。`,
     [{ label: '收下（继续）', fn: () => {
       if (state.money >= rent) {
         state.money -= rent; state.rentPaid = true;
@@ -592,24 +595,35 @@ function drawLedgerPrep() {
   text(`第 ${state.day} 天`, 626, 18, 9, C.inkSoft, 'right');
   text(state.weather === 'rain' ? '雨：人少，菜价涨' : '晴：街上人正常',
        432, 38, 9, state.weather === 'rain' ? C.bad : C.inkSoft, 'left');
-  const ys = [64, 88, 112, 136];
+  const ys = [78, 98, 144, 164];
+  const items = [
+    { name: '豆浆', cost: unitCost('soy'), margin: state.priceSoy - unitCost('soy'), y: 56 },
+    { name: '包子', cost: unitCost('bun'), margin: state.priceBun - unitCost('bun'), y: 122 },
+  ];
+  for (const it of items) {
+    text(it.name, 430, it.y, 11, C.ink, 'left');
+    text(`成本 ${yuan(it.cost)} · 每份赚 ${yuan(it.margin)}`, 626, it.y, 9, it.margin < 0 ? C.bad : C.inkSoft, 'right');
+  }
   FIELDS.forEach((f, i) => {
     const y = ys[i];
     if (state.prepField === i) { ctx.fillStyle = 'rgba(200,64,42,0.10)'; ctx.fillRect(424, y - 10, 212, 20); }
     text(f.label, 430, y, 10, C.ink, 'left');
-    const v = f.key.startsWith('price') ? yuan(state[f.key]) : String(state[f.key]) + ' 份';
+    const v = f.key.startsWith('price') ? yuan(state[f.key]) : String(state[f.key]) + (f.key === 'stockSoy' ? ' 份' : ' 个');
     text(v, 548, y, 10, C.ink, 'right');
     btn(556, y - 8, 18, 16, '−');
     btn(580, y - 8, 18, 16, '+');
   });
-  ctx.fillStyle = 'rgba(42,36,28,0.18)'; ctx.fillRect(430, 158, 184, 1);
-  text(`备料成本 ${yuan(prepCost())}`, 430, 172, 10, C.ink, 'left');
-  text(`手上 ${yuan(state.money)}`, 430, 186, 10, C.ink, 'left');
-  text(`今日目标 卖出 ${state.target} 份`, 430, 200, 10, C.ink, 'left');
-  text(`房租 第 ${tune.days} 天 ${yuan(Math.round(tune.rent * 100))}`, 430, 214, 10, C.inkSoft, 'left');
-  btn(430, 232, 198, 26, '开门（空格）', true);
-  text('↑↓ 选行 · ←→ 调整', 430, 274, 9, C.inkSoft, 'left');
-  text('价格和备货都花的是手上的钱。', 430, 288, 9, C.inkSoft, 'left');
+  ctx.fillStyle = 'rgba(42,36,28,0.18)'; ctx.fillRect(430, 182, 184, 1);
+  text(`备料成本 ${yuan(prepCost())}`, 430, 196, 10, C.ink, 'left');
+  text(`手上 ${yuan(state.money)}`, 430, 210, 10, C.ink, 'left');
+  text(`今日目标 卖出 ${state.target} 份`, 430, 224, 10, C.ink, 'left');
+  const leftDays = tune.days - state.day;
+  const rentFen = Math.round(tune.rent * 100);
+  text(leftDays > 0 ? `房租 第 ${tune.days} 天 ${yuan(rentFen)}（还有 ${leftDays} 天）` : `今天交房租 ${yuan(rentFen)}`,
+       430, 238, 10, C.inkSoft, 'left');
+  btn(430, 254, 198, 26, '开门（空格）', true);
+  text('↑↓ 选行 · ←→ 调整', 430, 294, 9, C.inkSoft, 'left');
+  text('价格减成本就是每份赚的钱。', 430, 308, 9, C.inkSoft, 'left');
 }
 function drawLedgerDay() {
   paperPanel();
@@ -634,7 +648,10 @@ function drawLedgerDay() {
     y += 13;
   }
   text(`今日 ${state.soldToday}/${state.target}`, 430, 302, 11, C.ink, 'left');
-  text(`房租 第 ${tune.days} 天 ${yuan(Math.round(tune.rent * 100))}`, 430, 318, 10, C.inkSoft, 'left');
+  const leftDays = tune.days - state.day;
+  const rentFen = Math.round(tune.rent * 100);
+  text(leftDays > 0 ? `房租 第${tune.days}天 ${yuan(rentFen)}（还有${leftDays}天）` : `今天交房租 ${yuan(rentFen)}`,
+       430, 318, 10, C.inkSoft, 'left');
   if (state.protection > 0) text(`保护 ${state.protection}/2`, 626, 318, 9, C.seal, 'right');
 }
 function btn(x, y, w, h, label, filled) {
@@ -727,7 +744,7 @@ function drawEnding() {
   y = Math.max(y + 6, 236);
   const gross = state.income - state.cost;
   text(`账：毛利 ${signed(gross)} · 房租${state.rentPaid ? '已交' : '没交'}`, 90, y, 10, C.ink, 'left'); y += 14;
-  text(`街：王阿姨${state.memorySugar ? '记得你少糖' : '没记住你'}${state.memoryBun ? ' · 你送过包子' : ''}`, 90, y, 10, C.ink, 'left'); y += 14;
+  text(`街：王阿姨${state.memorySugar ? '记得你少糖' : '没记住你'}${state.memoryBun ? ' · 你送过包子' : ''}${state.protection ? ` · 街坊帮过 ${state.protection} 次` : ''}`, 90, y, 10, C.ink, 'left'); y += 14;
   text(`自己：${state.creditGiven ? '你赊过账给小李' : '你没赊过账'} · ${state.memoryBun ? '你先做了人' : '你把账算得很紧'}`, 90, y, 10, C.ink, 'left'); y += 14;
   text('R 或回车：重开', 320, 322, 11, C.seal);
 }
@@ -872,14 +889,14 @@ function handleClicks() {
       continue;
     }
     if (state.phase === 'prep') {
-      const ys = [64, 88, 112, 136];
+      const ys = [78, 98, 144, 164];
       FIELDS.forEach((f, i) => {
         const ry = ys[i];
         if (x >= 556 && x <= 574 && y >= ry - 8 && y <= ry + 8) { adjustField(i, -1); }
         if (x >= 580 && x <= 598 && y >= ry - 8 && y <= ry + 8) { adjustField(i, 1); }
         if (x >= 424 && x <= 636 && y >= ry - 10 && y <= ry + 10) state.prepField = i;
       });
-      if (x >= 430 && x <= 628 && y >= 232 && y <= 258) openShop();
+      if (x >= 430 && x <= 628 && y >= 254 && y <= 280) openShop();
     } else if (state.phase === 'service') {
       if (y >= 326 && y <= 350) {
         if (x >= 30 && x <= 98) serve('soy');

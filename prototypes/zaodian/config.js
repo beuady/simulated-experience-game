@@ -34,8 +34,8 @@ window.CONFIG = {
   creditAmount: { value: 6, min: 2, max: 15, step: 1 },    // 元 Xiao Li borrows on day 2
   creditReturn: { value: 8, min: 2, max: 20, step: 1 },    // 元 he returns on day 3
 
-  protectionGrant: { value: 10, min: 5, max: 30, step: 1 },// 元, a neighbour's collection
-  protectionLucky: { value: 12, min: 5, max: 30, step: 1 },// 元, a lucky overpayment
+  protectionGrant: { value: 18, min: 5, max: 30, step: 1 },// 元, the most one protection covers
+  protectionLucky: { value: 20, min: 5, max: 30, step: 1 },// 元, the most one lucky protection covers
   protectionChance: { value: 0.5, min: 0, max: 1, step: 0.05 }, // chance of grant vs lucky
 
   windowsMax: { value: 14, min: 4, max: 20, step: 1 },     // lit windows, one per sale
