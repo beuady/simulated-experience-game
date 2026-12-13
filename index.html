@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>早点</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; overflow: hidden; }
+  body { font-variant-numeric: tabular-nums; }
+  canvas { display: block; margin: 0 auto; }
+  #nameLayer { position: fixed; display: none; z-index: 10; }
+  .nameCard { background: #f2e8d5; border: 1px solid rgba(42,36,28,.45); padding: .8em 1em; color: #2a241c; display: flex; flex-direction: column; gap: .55em; box-shadow: 0 4px 0 rgba(0,0,0,.25); }
+  .nameTitle { font-size: 1.3em; font-weight: 600; }
+  #shopNameInput { font: inherit; font-size: 1.4em; background: #fffdf4; border: 1px solid rgba(42,36,28,.5); padding: .2em .35em; color: #2a241c; outline: none; width: 100%; box-sizing: border-box; }
+  .nameHint { font-size: .85em; color: #6f6249; }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="nameLayer">
+  <div class="nameCard">
+    <div class="nameTitle">给你的摊子起个名字</div>
+    <input id="shopNameInput" type="text" autocomplete="off" spellcheck="false">
+    <div class="nameHint">回车确认 · 留空就叫「早点」</div>
+  </div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
