@@ -35,5 +35,29 @@ modes:
   automation: guided
 
 engine:
-  name: "Web"
-  version: "8.3.4"
+  name: "Godot"
+  version: "4.7.2"
+  language: "GDScript"
+  rendering: "Compatibility"
+  physics: "Godot Physics 2D"
+  path: "/Applications/Godot.app/Contents/MacOS/Godot"
+
+specialists:
+  code: godot-gdscript-specialist
+  shader: godot-shader-specialist
+  ui: godot-specialist
+  additional: ["godot-gdextension-specialist"]
+
+naming:
+  classes: PascalCase
+  variables: snake_case
+  constants: SCREAMING_SNAKE
+  signals: past_tense
+  files: snake_case
+  scenes: snake_case
+
+commands:
+  build: "[TO BE CONFIGURED — no export preset yet]"
+  test: '"/Applications/Godot.app/Contents/MacOS/Godot" --headless -s -d --remote-debug tcp://127.0.0.1:0 res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://tests --ignoreHeadlessMode'
+  run: '"/Applications/Godot.app/Contents/MacOS/Godot" --path . --windowed --resolution 1280x720'
+  smoke: '"/Applications/Godot.app/Contents/MacOS/Godot" --headless --quit-after 5'

@@ -1,0 +1,11 @@
+; Godot project — main scene is unset: /dev-story sets it once a scene exists.
+config_version=5
+
+[application]
+
+config/name="早点"
+config/features=PackedStringArray("4.7", "GL Compatibility")
+
+[rendering]
+
+renderer/rendering_method="gl_compatibility"
