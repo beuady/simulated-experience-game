@@ -72,9 +72,6 @@ var arrivals: Array = []
 var day_lines: Array = []
 var story_log: Array = []
 var memory_gift := false
-var credit_given := false
-var credit_returned := false
-var wang_asked := false
 var protection := 0
 var rent_paid := false
 var ending := ""
@@ -86,9 +83,9 @@ var t := 0.0
 var morning_event: Dictionary = {}
 var stockouts := 0
 var rent_cut := 0
-var zhou_asked := false
 var zhou_paid := false
 var student_met := false
+var student_served_today := false
 var choice: Dictionary = {}
 
 # ---- 内容表与品项（v2 M-A） ---------------------------------------------------------------
@@ -102,6 +99,21 @@ var sold_by_item: Dictionary = {}   # id -> 份数
 var daily_commitment_id := "volume"
 var daily_commitment_done := false
 var stock_cap: Dictionary = {}      # 原料 -> 当日可备上限（事件选择用）
+
+# ---- 街坊承诺与预报（v2 M-B1） ------------------------------------------------------------
+var guest_defs: Array = []              # content.guests
+var guest_commitment_defs: Array = []   # content.guest_commitments
+var forecast_cfg: Dictionary = {}       # content.forecast
+var accepted: Array = []                # [{id, guest_id, accepted_day, days_done, days_broken}]
+var declined: Array = []
+var reserved_egg := 0
+var reserved_meat := 0
+var reserve_confirmed := false          # 当天的"照常开门（违约）"是否已确认
+var forecast_event_id := ""
+var forecast_text := ""
+var pending_event_id := ""              # 昨天收摊时抽定的今天事件
+var commitments_done := 0               # 街坊承诺兑现的"承诺日"数
+var commitments_broken := 0
 
 # 旧字段名保留为属性：UI 与 econ_sim 继续读写 egg_price 等，实际存 prices。
 var egg_price: int:
@@ -264,11 +276,12 @@ func _load_content() -> void:
 
 func _merge_content(defaults: Dictionary, parsed: Dictionary) -> Dictionary:
 	var out: Dictionary = defaults.duplicate(true)
-	for key in ["items", "events", "daily_commitments"]:
+	for key in ["items", "events", "daily_commitments", "guests", "guest_commitments"]:
 		if parsed.has(key) and parsed[key] is Array and not (parsed[key] as Array).is_empty():
 			out[key] = parsed[key]
-	if parsed.has("event_pools") and parsed["event_pools"] is Dictionary:
-		out["event_pools"] = parsed["event_pools"]
+	for key in ["event_pools", "forecast"]:
+		if parsed.has(key) and parsed[key] is Dictionary:
+			out[key] = parsed[key]
 	return out
 
 func _valid_item(it) -> bool:
@@ -300,6 +313,9 @@ func _apply_content(c: Dictionary) -> void:
 			continue
 		item_by_id[id] = it
 		item_ids.append(id)
+	guest_defs = c.get("guests", []) if c.get("guests", []) is Array else []
+	guest_commitment_defs = c.get("guest_commitments", []) if c.get("guest_commitments", []) is Array else []
+	forecast_cfg = c.get("forecast", {}) if c.get("forecast", {}) is Dictionary else {}
 
 func _load_item_icons() -> void:
 	item_icons = {}
@@ -400,8 +416,73 @@ func _default_content() -> Dictionary:
 		"daily_commitments": [
 			{"id": "volume", "name": "走量", "desc": "卖出 {target} 份", "metric": "sold", "target_source": "day_target", "target_key": "", "target_value": 0, "reward": {"cash": 800}, "hint": "低价、多备，客人越多越好"},
 			{"id": "margin", "name": "毛利", "desc": "今日毛利 ≥ ¥{margin}", "metric": "gross", "target_source": "balance_key", "target_key": "commit_margin_target", "target_value": 2500, "reward": {"rep": 0.3}, "hint": "高价、少备，卖一份赚一份"},
-			{"id": "nostock", "name": "零断货", "desc": "全天零断货", "metric": "stockouts", "target_source": "literal", "target_key": "", "target_value": 0, "reward": {"rent_cut": 800}, "hint": "多备，宁可剩也不能断"},
+			{"id": "nostock", "name": "零断货", "desc": "全天零断货", "metric": "stockouts", "target_source": "literal", "target_key": "", "target_value": 0, "reward": {"rent_cut": 1200}, "hint": "多备，宁可剩也不能断"},
 		],
+		"guests": [
+			{"id": "wang", "name": "王阿姨", "appear": {"days": [1, 2, 3], "arrival_index": 2}, "order": {"egg": 1}, "commitment_id": "wang_keep_egg"},
+			{"id": "student", "name": "学生小妹", "appear": {"days": [1, 2], "arrival_index": 4}, "order": {"egg": 1}, "commitment_id": "student_exam_discount"},
+			{"id": "li", "name": "小李", "appear": {"days": [2], "arrival_index": 5}, "order": {"meat": 2}, "commitment_id": "li_credit"},
+			{"id": "zhou", "name": "工地老周", "appear": {"days": [2], "arrival_index": 6}, "order": {"mixed": 1}, "commitment_id": "zhou_wholesale"},
+		],
+		"guest_commitments": [
+			{
+				"id": "wang_keep_egg", "guest_id": "wang", "offer_day": 2,
+				"body": "王阿姨想每天给孙子带一份蛋肠。",
+				"options": [
+					{"id": "accept", "label": "答应，每天留 1 蛋", "reserve": {"egg": 1}, "duration": "daily"},
+					{"id": "decline", "label": "婉拒，照常卖"},
+				],
+				"reward": {"rep": 0.1, "flag": "wang_promise_done", "extra_customers_day": 3, "extra_customers": 2},
+				"breach": {"rep": -0.3, "flag": "wang_broken"},
+				"settle_text_fulfill": "王阿姨的孙子吃上了你留的蛋肠。",
+				"settle_text_breach": "王阿姨今天没等到那份蛋肠。",
+			},
+			{
+				"id": "zhou_wholesale", "guest_id": "zhou", "offer_day": 2,
+				"body": "工地每天订 5 份蛋肉肠，批发少 ¥1。",
+				"options": [
+					{"id": "accept", "label": "答应，每天留 5 份", "reserve": {"egg": 5, "meat": 5}, "duration": "daily"},
+					{"id": "decline", "label": "不接"},
+				],
+				"reward": {"rep": 0.1, "flag": "zhou_promise_done", "extra_customers_day": 3, "extra_customers": 2},
+				"breach": {"rep": -0.2, "flag": "zhou_broken"},
+				"settle_text_fulfill": "老周拿走了 5 份蛋肉肠。",
+				"settle_text_breach": "老周只拿到 {n}/5 份，脸色不太好。",
+			},
+			{
+				"id": "student_exam_discount", "guest_id": "student", "offer_day": 2,
+				"body": "小妹说考试周能不能便宜一块。",
+				"options": [
+					{"id": "accept", "label": "答应，第 2 天蛋肠 −¥1", "reserve": {}, "duration": "daily", "discount": {"item": "egg", "amount": 100, "day": 2}},
+					{"id": "decline", "label": "不便宜"},
+				],
+				"reward": {"flag": "student_promise_done", "extra_customers_day": 3, "extra_customers": 2},
+				"breach": {"flag": "student_broken"},
+				"settle_text_fulfill": "小妹带了两个同学来。",
+				"settle_text_breach": "",
+			},
+			{
+				"id": "li_credit", "guest_id": "li", "offer_day": 2,
+				"body": "小李想赊 ¥6，明天还 ¥8。",
+				"options": [
+					{"id": "accept", "label": "让他赊", "reserve": {}, "duration": "daily", "loan": {"amount": 600, "repay": 800, "repay_day": 3}},
+					{"id": "decline", "label": "介绍他去隔壁修车铺"},
+				],
+				"reward": {"flag": "li_promise_done"},
+				"breach": {"flag": "li_broken"},
+				"settle_text_fulfill": "小李把赊的账还了。",
+				"settle_text_breach": "",
+			},
+		],
+		"forecast": {
+			"accuracy": 0.7,
+			"pool": ["rain", "cold", "clear"],
+			"texts": {
+				"rain": ["明天多半有雨，也可能只是阴。", "收摊时听天气预报说，明天要下雨。"],
+				"cold": ["明天要降温，记得多备蛋肠。", "明天可能冷一阵。"],
+				"clear": ["明天看着是晴天。", "明天应该是个好天。"],
+			},
+		},
 	}
 
 func _apply_state_args(args: PackedStringArray) -> void:
@@ -429,14 +510,50 @@ func _apply_state_args(args: PackedStringArray) -> void:
 			rent_paid = true
 			memory_gift = true
 			ending = "belong"
-		elif a == "--state=choice" or a == "--state=zhou":
+		elif a == "--state=choice":
 			day = 2
 			_prepare_day()
+			phase = Phase.PREP
+		elif a == "--state=zhou":
+			day = 2
+			_prepare_day()
+			phase = Phase.PREP
+			money = 6000
+			accept_commitment("wang_keep_egg")
+			accept_commitment("zhou_wholesale")
+			stock_egg = 12
+			stock_meat = 10
+			_refresh_reserves()
+		elif a == "--state=service_reserved":
+			day = 2
+			_prepare_day()
+			phase = Phase.PREP
+			money = 6000
+			accept_commitment("wang_keep_egg")
+			accept_commitment("zhou_wholesale")
+			stock_egg = 12
+			stock_meat = 10
+			_refresh_reserves()
+			_do_open_shop()
+		elif a == "--state=settle_guest":
+			day = 2
+			_prepare_day()
+			phase = Phase.PREP
+			money = 6000
+			accept_commitment("wang_keep_egg")
+			accept_commitment("zhou_wholesale")
+			stock_egg = 12
+			stock_meat = 10
+			_refresh_reserves()
+			_do_open_shop()
+			_end_service()
+		elif a == "--state=forecast":
+			# 跑完第 1 天收摊生成第 2 天预报，再摆到第 2 天备货
+			phase = Phase.PREP
 			_open_shop()
-			_open_choice("zhou", "工地老周：今天赶工，要 5 份蛋肉肠，批发价每份便宜 ¥1，行吗？",
-				["接单（最多 5 份蛋肉肠）", "不接，按原价零卖"], {})
-			if a == "--state=zhou":
-				_choose(0)
+			_end_service()
+			_after_settle()
+			phase = Phase.PREP
 
 func _force_shot_window() -> void:
 	if winsize_given:
@@ -550,9 +667,17 @@ func reset_run() -> void:
 	day_lines = []
 	story_log = []
 	memory_gift = false
-	credit_given = false
-	credit_returned = false
-	wang_asked = false
+	accepted = []
+	declined = []
+	reserved_egg = 0
+	reserved_meat = 0
+	reserve_confirmed = false
+	forecast_event_id = ""
+	forecast_text = ""
+	pending_event_id = ""
+	commitments_done = 0
+	commitments_broken = 0
+	student_served_today = false
 	protection = 0
 	rent_paid = false
 	ending = ""
@@ -560,7 +685,6 @@ func reset_run() -> void:
 	flash_t = 0.0
 	windows_lit = 0
 	t = 0.0
-	zhou_asked = false
 	zhou_paid = false
 	student_met = false
 	choice = {}
@@ -610,8 +734,15 @@ func _prepare_day() -> void:
 	daily_commitment_done = false
 	daily_commitment_id = "volume"
 	prep_focus = 0
-	var pool := _event_pool(day)
-	var eid: String = pool[rng.randi_range(0, pool.size() - 1)]
+	reserve_confirmed = false
+	student_served_today = false
+	var eid := ""
+	if pending_event_id != "":
+		eid = pending_event_id
+		pending_event_id = ""
+	else:
+		var pool := _event_pool(day)
+		eid = String(pool[rng.randi_range(0, pool.size() - 1)])
 	morning_event = _event_info(eid)
 	morning_event["id"] = eid
 	weather = "rain" if eid == "rain" else "clear"
@@ -622,6 +753,7 @@ func _prepare_day() -> void:
 	target = maxi(3, int(round(goal * demand)))
 	stock_egg = int(balance.get("start_stock_egg", 8)) if day == 1 else 0
 	stock_meat = int(balance.get("start_stock_meat", 6)) if day == 1 else 0
+	_refresh_reserves()
 	_maybe_open_event_choice()
 	_sync_ui()
 
@@ -710,9 +842,9 @@ func _can_make(id: String) -> int:
 	var e := int(cost.get("egg", 0))
 	var m := int(cost.get("meat", 0))
 	if e > 0:
-		n = mini(n, int(floor(float(stock_egg) / float(e))))
+		n = mini(n, int(floor(float(sellable_egg()) / float(e))))
 	if m > 0:
-		n = mini(n, int(floor(float(stock_meat) / float(m))))
+		n = mini(n, int(floor(float(sellable_meat()) / float(m))))
 	return 0 if n == 999999 else n
 
 func _daily_cost() -> int:
@@ -748,6 +880,20 @@ func _forecast() -> int:
 	return maxi(3, int(round(base * cust * _price_mul() * _rep_mul())))
 
 func _open_shop() -> void:
+	if not choice.is_empty():
+		return
+	var short := reserve_shortfall()
+	if not short.is_empty() and not reserve_confirmed:
+		var s0: Dictionary = short[0]
+		_open_choice("reserve", "还差 %d 份%s才能兑现%s的承诺。现在开门会违约。" % [
+			int(s0["need"]), String(s0["label"]), String(s0["name"])],
+			["回去补货", "照常开门（违约）"])
+		return
+	_do_open_shop()
+
+func _do_open_shop() -> void:
+	if not choice.is_empty():
+		return
 	if not choice.is_empty():
 		return
 	var c := _prep_cost()
@@ -794,49 +940,36 @@ func _build_customers() -> void:
 	var total := _forecast()
 	for i in range(total):
 		arrivals.append({"kind": "generic"})
-	if day == 1:
-		_put_kind(arrivals, 2, "wang")
-		_put_kind(arrivals, 4, "student")
-	if day == 2:
-		_put_kind(arrivals, 2, "wang")
-		_put_kind(arrivals, 5, "li")
-		_put_kind(arrivals, 6, "zhou")
+	for g in guest_defs:
+		var appear: Dictionary = g.get("appear", {})
+		var days: Array = appear.get("days", [])
+		if days.has(day) or int(appear.get("day", 0)) == day:
+			_put_kind(arrivals, int(appear.get("arrival_index", -1)), String(g["id"]))
 	if day == 3:
-		_put_kind(arrivals, 2, "wang")
-		if credit_given:
-			_put_kind(arrivals, 4, "li")
-		if memory_gift:
-			arrivals.append({"kind": "extra"})
-			arrivals.append({"kind": "extra"})
-		if student_met:
-			arrivals.append({"kind": "extra"})
-			arrivals.append({"kind": "extra"})
-		if zhou_paid:
-			arrivals.append({"kind": "extra"})
-			arrivals.append({"kind": "extra"})
+		# 每个兑现过的街坊承诺，第 3 天多带 2 位街坊。
+		for a in accepted:
+			if int(a.get("days_done", 0)) > 0:
+				arrivals.append({"kind": "extra"})
+				arrivals.append({"kind": "extra"})
 	var weights := _menu_weights()
 	for c in arrivals:
+		var kind := String(c["kind"])
 		var nm := ""
 		var order := _empty_order()
-		match String(c["kind"]):
-			"wang":
-				nm = "王阿姨"
-				order["egg"] = 1
-			"li":
-				nm = "小李"
-				order["meat"] = 2
-			"student":
-				nm = "学生小妹"
+		var g := _guest_def(kind)
+		if not g.is_empty():
+			nm = String(g.get("name", kind))
+			var fixed: Dictionary = g.get("order", {})
+			for fid in fixed:
+				order[String(fid)] = int(fixed[fid])
+			if kind == "student":
 				order["egg"] = 2 if egg_price <= 400 else 1
-			"zhou":
-				nm = "工地老周"
-				order["mixed"] = 1
-			_:
-				nm = NAMES[rng.randi_range(0, NAMES.size() - 1)]
-				var rolls := 1 + (1 if rng.randf() < 0.4 else 0)
-				for j in range(rolls):
-					var id := _roll_item(weights)
-					order[id] = int(order[id]) + 1
+		else:
+			nm = NAMES[rng.randi_range(0, NAMES.size() - 1)]
+			var rolls := 1 + (1 if rng.randf() < 0.4 else 0)
+			for j in range(rolls):
+				var id := _roll_item(weights)
+				order[id] = int(order[id]) + 1
 		c["name"] = nm
 		c["order"] = order
 		c["served"] = _empty_order()
@@ -880,22 +1013,7 @@ func _service_update(delta: float) -> void:
 func _spawn_next() -> void:
 	if arrivals.is_empty():
 		return
-	var c: Dictionary = arrivals.pop_front()
-	if String(c["kind"]) == "zhou" and day == 2 and not zhou_asked:
-		zhou_asked = true
-		_open_choice("zhou", "工地老周：今天赶工，要 5 份蛋肉肠，批发价每份便宜 ¥1，行吗？",
-			["接单（最多 5 份蛋肉肠）", "不接，按原价零卖"], c)
-		_sync_ui()
-		return
-	if String(c["kind"]) == "li" and credit_given and not credit_returned and day == 3:
-		credit_returned = true
-		var amt := _b_fen("credit_return", 8.0)
-		money += amt
-		income += amt
-		_line("小李还钱", amt)
-		story_log.append("第3天：小李把赊的账还了。")
-		_flash("小李还了 %s。" % _yuan(amt))
-	queue.append(c)
+	queue.append(arrivals.pop_front())
 
 func _open_choice(kind: String, text: String, options: Array, customer: Dictionary = {}) -> void:
 	choice = {"kind": kind, "text": text, "options": options, "sel": 0, "customer": customer}
@@ -911,6 +1029,12 @@ func _choose_impl(i: int) -> void:
 	_sfx("tick")
 	var kind: String = String(choice.get("kind", ""))
 	match kind:
+		"reserve":
+			choice = {}
+			if i == 1:
+				reserve_confirmed = true
+				_do_open_shop()
+			return
 		"event":
 			var opts: Array = morning_event.get("choice", []) if morning_event.get("choice", []) is Array else []
 			if i >= 0 and i < opts.size():
@@ -924,58 +1048,6 @@ func _choose_impl(i: int) -> void:
 					cost += -cash
 					_line("加急费", cash)
 				story_log.append("第%d天：%s——选了「%s」。" % [day, morning_event.get("name", ""), opts[i].get("label", "")])
-		"wang":
-			if i == 0:
-				if stock_egg > 0:
-					stock_egg -= 1
-					memory_gift = true
-					rep = minf(5.0, rep + 0.3)
-					story_log.append("第2天：你送了王阿姨的孙子一份蛋肠。")
-					_flash("王阿姨连声道谢。")
-				else:
-					_flash("蛋肠卖完了，没能送成。")
-			else:
-				story_log.append("第2天：王阿姨想带一份蛋肠，你照常收了钱。")
-		"li":
-			if i == 0:
-				credit_given = true
-				var amt := _b_fen("credit_amount", 6.0)
-				money -= amt
-				rep = minf(5.0, rep + 0.2)
-				_line("借给小李", -amt)
-				story_log.append("第2天：你让小李赊了 %s 的早饭。" % _yuan(amt))
-				_flash("小李：明天一定还。")
-			else:
-				story_log.append("第2天：你没让小李赊账。")
-		"zhou":
-			if i == 0:
-				var n := mini(5, mini(stock_egg, stock_meat))
-				if n > 0:
-					var unit := maxi(0, mixed_price - 100)
-					stock_egg -= n
-					stock_meat -= n
-					var amt := n * unit
-					money += amt
-					income += amt
-					sold += n
-					sold_by_item["mixed"] = int(sold_by_item.get("mixed", 0)) + n
-					_line("老周：蛋肉肠 ×%d（批发）" % n, amt, "mixed")
-					zhou_paid = n >= 5
-					story_log.append("第2天：你接下了工地的 %d 份蛋肉肠。" % n)
-					if n < 5:
-						rep = maxf(0.0, rep - 0.2)
-						_flash("只凑出 %d 份，老周有点为难。" % n)
-					else:
-						_flash("老周要了 %d 份，满意地走了。" % n)
-				else:
-					rep = maxf(0.0, rep - 0.2)
-					_flash("原料不够，没能接单。")
-					story_log.append("第2天：原料不够，没接成工地的单。")
-			else:
-				var c: Dictionary = choice.get("customer", {})
-				if not c.is_empty():
-					queue.append(c)
-				story_log.append("第2天：你没接工地的批发单。")
 	choice = {}
 
 func _serve(kind: String) -> void:
@@ -1000,8 +1072,8 @@ func _serve_impl(kind: String) -> void:
 	var cost: Dictionary = it.get("cost", {})
 	var need_egg := int(cost.get("egg", 0))
 	var need_meat := int(cost.get("meat", 0))
-	var short_egg := need_egg > 0 and stock_egg < need_egg
-	var short_meat := need_meat > 0 and stock_meat < need_meat
+	var short_egg := need_egg > 0 and sellable_egg() < need_egg
+	var short_meat := need_meat > 0 and sellable_meat() < need_meat
 	if short_egg or short_meat:
 		stockouts += 1
 		rep = maxf(0.0, rep - _b("out_of_stock_rep", 0.3))
@@ -1015,7 +1087,7 @@ func _serve_impl(kind: String) -> void:
 	stock_egg -= need_egg
 	stock_meat -= need_meat
 	serv[kind] = int(serv[kind]) + 1
-	var price := int(prices.get(kind, 0))
+	var price := _sale_price(kind)
 	money += price
 	income += price
 	sold += 1
@@ -1036,29 +1108,23 @@ func _serve_impl(kind: String) -> void:
 		return
 	if String(c["kind"]) == "student":
 		student_met = true
+		student_served_today = true
 	rep = clampf(rep + _b("serve_rep_base", 0.05) + _price_rep_delta(), 0.0, 5.0)
 	if rng.randf() < _b("tip_chance", 0.08):
 		var tip := _b_fen("tip_amount", 2.0)
 		money += tip
 		income += tip
 		_line("小费", tip)
-	if String(c["kind"]) == "wang" and day == 2 and not wang_asked:
-		wang_asked = true
-		queue.pop_front()
-		_open_choice("wang", "王阿姨想给生病的孙子带一份蛋肠。", ["送一份蛋肠（−1 蛋肠）", "照常收钱"])
-		return
-	if String(c["kind"]) == "li" and day == 2 and not credit_given:
-		queue.pop_front()
-		_open_choice("li", "小李：今天忘带钱了，明天给你行吗？（赊 %s）" % _yuan(_b_fen("credit_amount", 6.0)), ["让他赊账", "不赊账"])
-		return
 	queue.pop_front()
 
 func _end_service() -> void:
+	_settle_guest_commitments()
 	leftover = stock_egg + stock_meat
 	leftover_cost = stock_egg * _unit_cost("egg") + stock_meat * _unit_cost("meat")
 	if leftover > 0:
 		_line("剩货 蛋%d/肉%d · 白花 %s" % [stock_egg, stock_meat, _yuan(leftover_cost)], 0)
 	_settle_commitment()
+	_generate_forecast()
 	_sfx("settle")
 	phase = Phase.SETTLE
 	_sync_ui()
@@ -1068,6 +1134,12 @@ func _end_service() -> void:
 func _commitment() -> Dictionary:
 	for c in content.get("daily_commitments", []):
 		if String(c.get("id", "")) == daily_commitment_id:
+			return c
+	return {}
+
+func _commitment_by_id(id: String) -> Dictionary:
+	for c in content.get("daily_commitments", []):
+		if String(c.get("id", "")) == id:
 			return c
 	return {}
 
@@ -1138,6 +1210,278 @@ func _cycle_commitment(dir: int) -> void:
 		i = 0
 	daily_commitment_id = String(ids[(i + dir + ids.size()) % ids.size()])
 	_sync_ui()
+
+# ---- 街坊承诺与预留（v2 M-B1） ------------------------------------------------------------
+
+func _guest_commitment(id: String) -> Dictionary:
+	for c in guest_commitment_defs:
+		if String(c.get("id", "")) == id:
+			return c
+	return {}
+
+func _guest_def(id: String) -> Dictionary:
+	for g in guest_defs:
+		if String(g.get("id", "")) == id:
+			return g
+	return {}
+
+func _accept_option(c: Dictionary) -> Dictionary:
+	var opts: Array = c.get("options", [])
+	for o in opts:
+		if String(o.get("id", "")) == "accept":
+			return o
+	return opts[0] if not opts.is_empty() else {}
+
+func _decline_option(c: Dictionary) -> Dictionary:
+	var opts: Array = c.get("options", [])
+	for o in opts:
+		if String(o.get("id", "")) == "decline":
+			return o
+	return opts[1] if opts.size() > 1 else {}
+
+func _guest_name(c: Dictionary) -> String:
+	var gid := String(c.get("guest_id", ""))
+	return String(_guest_def(gid).get("name", gid))
+
+## 允许用承诺 id 或街坊 id 指代一条承诺（econ_sim 的策略表用街坊 id）。
+func _resolve_commitment_id(id: String) -> String:
+	if not _guest_commitment(id).is_empty():
+		return id
+	for c in guest_commitment_defs:
+		if String(c.get("guest_id", "")) == id:
+			return String(c.get("id", ""))
+	return id
+
+func _accepted_entry(id: String) -> Dictionary:
+	for a in accepted:
+		if String(a.get("id", "")) == id:
+			return a
+	return {}
+
+func is_accepted(id: String) -> bool:
+	return not _accepted_entry(id).is_empty()
+
+func is_declined(id: String) -> bool:
+	return declined.has(id)
+
+## 三态：accepted / done / broken；婉拒返回 declined，未决定返回空串。
+func commitment_status(id: String) -> String:
+	if is_declined(id):
+		return "declined"
+	var a := _accepted_entry(id)
+	if a.is_empty():
+		return ""
+	if int(a.get("days_broken", 0)) > 0:
+		return "broken"
+	if int(a.get("days_done", 0)) > 0:
+		return "done"
+	return "accepted"
+
+func can_accept_more() -> bool:
+	return accepted.size() < 2
+
+func accept_commitment(id: String) -> bool:
+	id = _resolve_commitment_id(id)
+	var c := _guest_commitment(id)
+	if c.is_empty() or is_accepted(id):
+		return false
+	if not can_accept_more():
+		_flash("最多答应 2 件。")
+		return false
+	if int(c.get("offer_day", 2)) != day:
+		return false
+	var opt := _accept_option(c)
+	accepted.append({
+		"id": id,
+		"guest_id": String(c.get("guest_id", "")),
+		"accepted_day": day,
+		"days_done": 0,
+		"days_broken": 0,
+	})
+	declined.erase(id)
+	var loan: Dictionary = opt.get("loan", {})
+	if loan.has("amount"):
+		var amt := int(loan["amount"])
+		money -= amt
+		_line("借给%s" % _guest_name(c), -amt)
+		story_log.append("第%d天：你让%s赊了 %s。" % [day, _guest_name(c), _yuan(amt)])
+	_refresh_reserves()
+	_sync_ui()
+	return true
+
+func decline_commitment(id: String) -> bool:
+	id = _resolve_commitment_id(id)
+	if is_accepted(id):
+		return false
+	if not declined.has(id):
+		declined.append(id)
+	_sync_ui()
+	return true
+
+func _refresh_reserves() -> void:
+	var egg := 0
+	var meat := 0
+	for a in accepted:
+		var opt := _accept_option(_guest_commitment(String(a.get("id", ""))))
+		var res: Dictionary = opt.get("reserve", {})
+		egg += int(res.get("egg", 0))
+		meat += int(res.get("meat", 0))
+	reserved_egg = egg
+	reserved_meat = meat
+
+func sellable_egg() -> int:
+	return maxi(0, stock_egg - reserved_egg)
+
+func sellable_meat() -> int:
+	return maxi(0, stock_meat - reserved_meat)
+
+func _guest_needing(kind: String) -> String:
+	for a in accepted:
+		var c := _guest_commitment(String(a.get("id", "")))
+		var opt := _accept_option(c)
+		var res: Dictionary = opt.get("reserve", {})
+		if int(res.get(kind, 0)) > 0:
+			return _guest_name(c)
+	return ""
+
+func reserve_shortfall() -> Array:
+	var out: Array = []
+	if stock_egg < reserved_egg:
+		out.append({"kind": "egg", "label": "蛋", "need": reserved_egg - stock_egg, "name": _guest_needing("egg")})
+	if stock_meat < reserved_meat:
+		out.append({"kind": "meat", "label": "肉", "need": reserved_meat - stock_meat, "name": _guest_needing("meat")})
+	return out
+
+func reserve_line() -> String:
+	if accepted.is_empty():
+		return ""
+	return "承诺预留：蛋 %d · 肉 %d ｜ 今天可卖 蛋 %d · 肉 %d" % [reserved_egg, reserved_meat, sellable_egg(), sellable_meat()]
+
+func _sale_price(id: String) -> int:
+	var p := int(prices.get(id, 0))
+	if id == "egg" and day == 2 and is_accepted("student_exam_discount"):
+		var opt := _accept_option(_guest_commitment("student_exam_discount"))
+		var d: Dictionary = opt.get("discount", {})
+		if String(d.get("item", "")) == id and int(d.get("day", 0)) == day:
+			p = maxi(0, p - int(d.get("amount", 0)))
+	return p
+
+func _mark_commitment(a: Dictionary, ok: bool) -> void:
+	a["last_ok"] = ok
+	a["last_day"] = day
+	if ok:
+		a["days_done"] = int(a.get("days_done", 0)) + 1
+		commitments_done += 1
+	else:
+		a["days_broken"] = int(a.get("days_broken", 0)) + 1
+		commitments_broken += 1
+
+func _settle_guest_commitments() -> void:
+	for a in accepted:
+		var c := _guest_commitment(String(a.get("id", "")))
+		if c.is_empty():
+			continue
+		match String(c.get("guest_id", "")):
+			"wang":
+				_settle_wang(a, c)
+			"zhou":
+				_settle_zhou(a, c)
+			"student":
+				if day == 2:
+					_settle_student(a, c)
+			"li":
+				if day == 3:
+					_settle_li(a, c)
+	_refresh_reserves()
+
+func _settle_wang(a: Dictionary, c: Dictionary) -> void:
+	var nm := _guest_name(c)
+	if stock_egg >= 1:
+		stock_egg -= 1
+		_mark_commitment(a, true)
+		memory_gift = true
+		var reward: Dictionary = c.get("reward", {})
+		rep = minf(5.0, rep + float(reward.get("rep", 0.0)))
+		_line("%s：留的蛋肠" % nm, 0)
+		story_log.append("第%d天：%s" % [day, c.get("settle_text_fulfill", "")])
+	else:
+		_mark_commitment(a, false)
+		var breach: Dictionary = c.get("breach", {})
+		rep = maxf(0.0, rep + float(breach.get("rep", 0.0)))
+		_line("%s：没留出蛋" % nm, 0)
+		story_log.append("第%d天：%s" % [day, c.get("settle_text_breach", "")])
+
+func _settle_zhou(a: Dictionary, c: Dictionary) -> void:
+	var nm := _guest_name(c)
+	var opt := _accept_option(c)
+	var res: Dictionary = opt.get("reserve", {})
+	var want := maxi(1, mini(int(res.get("egg", 5)), int(res.get("meat", 5))))
+	var n := mini(want, mini(stock_egg, stock_meat))
+	var unit := maxi(0, mixed_price - 100)
+	if n > 0:
+		stock_egg -= n
+		stock_meat -= n
+		var amt := n * unit
+		money += amt
+		income += amt
+		sold += n
+		sold_by_item["mixed"] = int(sold_by_item.get("mixed", 0)) + n
+		_line("%s：蛋肉肠 ×%d（批发）" % [nm, n], amt, "mixed")
+	if n >= want:
+		_mark_commitment(a, true)
+		zhou_paid = true
+		var reward: Dictionary = c.get("reward", {})
+		rep = minf(5.0, rep + float(reward.get("rep", 0.0)))
+		story_log.append("第%d天：%s" % [day, c.get("settle_text_fulfill", "")])
+	else:
+		_mark_commitment(a, false)
+		var breach: Dictionary = c.get("breach", {})
+		rep = maxf(0.0, rep + float(breach.get("rep", 0.0)))
+		story_log.append("第%d天：%s" % [day, String(c.get("settle_text_breach", "")).replace("{n}", str(n))])
+
+func _settle_student(a: Dictionary, c: Dictionary) -> void:
+	_mark_commitment(a, student_served_today)
+	if student_served_today:
+		story_log.append("第%d天：%s" % [day, c.get("settle_text_fulfill", "")])
+
+func _settle_li(a: Dictionary, c: Dictionary) -> void:
+	var opt := _accept_option(c)
+	var loan: Dictionary = opt.get("loan", {})
+	var amt := int(loan.get("repay", 0))
+	money += amt
+	income += amt
+	_line("小李：还钱", amt)
+	_mark_commitment(a, true)
+	story_log.append("第%d天：%s" % [day, c.get("settle_text_fulfill", "")])
+
+func _generate_forecast() -> void:
+	forecast_event_id = ""
+	forecast_text = ""
+	if day >= int(balance.get("days", 3)):
+		pending_event_id = ""
+		return
+	var pool := _event_pool(day + 1)
+	var true_id := String(pool[rng.randi_range(0, pool.size() - 1)])
+	pending_event_id = true_id
+	var report_id := true_id
+	if rng.randf() >= float(forecast_cfg.get("accuracy", 0.7)):
+		var fpool: Array = forecast_cfg.get("pool", ["rain", "cold", "clear"])
+		var others: Array = []
+		for x in fpool:
+			if String(x) != true_id:
+				others.append(String(x))
+		if not others.is_empty():
+			report_id = String(others[rng.randi_range(0, others.size() - 1)])
+	forecast_event_id = report_id
+	forecast_text = _forecast_line(report_id)
+
+func _forecast_line(id: String) -> String:
+	var texts: Dictionary = forecast_cfg.get("texts", {})
+	if texts.has(id) and texts[id] is Array and not (texts[id] as Array).is_empty():
+		var arr: Array = texts[id]
+		return String(arr[rng.randi_range(0, arr.size() - 1)])
+	var t := String(_event_info(id).get("forecast_text", ""))
+	return t if t != "" else "明天说不太准。"
 
 func _settle_commitment() -> void:
 	var c := _commitment()

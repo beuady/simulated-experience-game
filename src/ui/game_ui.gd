@@ -11,6 +11,7 @@ var theme: Theme
 var ui_scale := 1.0
 var compact := false
 var last_s := 0.0
+var _prep_day := -1
 
 var root: Control
 var hud: VBoxContainer
@@ -19,7 +20,6 @@ var hud_day: Label
 var hud_stock: Label
 
 var ledger: PanelContainer
-var ledger_scroll: ScrollContainer
 var ledger_vbox: VBoxContainer
 var header_name: Label
 var header_day: Label
@@ -28,17 +28,26 @@ var event_accent: ColorRect
 var event_name: Label
 var event_note: Label
 
+var prep_scroll: ScrollContainer
 var prep_box: VBoxContainer
+var prep_footer: VBoxContainer
 var item_rows: Array = []
 var field_rows: Array = []
 var commit_buttons: Array = []
+var commit_desc: Label
 var commit_hint: Label
+var forecast_label: Label
+var guest_box: VBoxContainer
+var guest_rows: Array = []
+var guest_limit: Label
+var reserve_label: Label
 var rent_label: Label
 var rent_gap: Label
 var rent_bar: ProgressBar
 var open_button: Button
 var footer_hint: Label
 
+var svc_scroll: ScrollContainer
 var service_box: VBoxContainer
 var svc_income: Label
 var svc_cost: Label
@@ -51,6 +60,7 @@ var svc_rep: Label
 var svc_bar: ProgressBar
 var svc_rent: Label
 var svc_bonus: Label
+var svc_reserve: Label
 var key_row: HBoxContainer
 
 var toast_panel: PanelContainer
@@ -62,6 +72,7 @@ var settle_title: Label
 var settle_gross: Label
 var settle_rows: Array = []
 var settle_logs: Array = []
+var settle_forecast: Label
 var settle_hint: Label
 var stamp: PanelContainer
 
@@ -206,18 +217,10 @@ func _build_ledger() -> void:
 	margin.add_theme_constant_override("margin_bottom", 12)
 	ledger.add_child(margin)
 
-	# 紧凑窗口放不下整页时由它滚动；常规窗口内容装得下，行为不变。
-	ledger_scroll = ScrollContainer.new()
-	ledger_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	ledger_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	ledger_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	ledger_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	margin.add_child(ledger_scroll)
-
 	ledger_vbox = VBoxContainer.new()
-	ledger_vbox.add_theme_constant_override("separation", 8)
+	ledger_vbox.add_theme_constant_override("separation", 6)
 	ledger_vbox.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	ledger_scroll.add_child(ledger_vbox)
+	margin.add_child(ledger_vbox)
 
 	var header := HBoxContainer.new()
 	header_name = _label("", &"Title")
@@ -247,23 +250,71 @@ func _build_ledger() -> void:
 	event_box.add_child(ev_v)
 	ledger_vbox.add_child(event_box)
 
+	# 备货信息多（预报 + 4 条请求 + 承诺 + 7 字段 + 预留），信息区可滚动，
+	# 房租与开门按钮固定在底部，任何窗口高度下都不会被裁掉。
+	prep_scroll = ScrollContainer.new()
+	prep_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	prep_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	prep_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	prep_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ledger_vbox.add_child(prep_scroll)
 	prep_box = VBoxContainer.new()
-	prep_box.add_theme_constant_override("separation", 4)
-	ledger_vbox.add_child(prep_box)
+	prep_box.add_theme_constant_override("separation", 3)
+	prep_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	prep_scroll.add_child(prep_box)
 
-	# 今日承诺（三选一）
+	prep_footer = VBoxContainer.new()
+	prep_footer.add_theme_constant_override("separation", 3)
+	ledger_vbox.add_child(prep_footer)
+
+	# 明日预报（第 2、3 天）
+	forecast_label = _label("", &"Sub")
+	prep_box.add_child(forecast_label)
+
+	# 街坊的请求（仅第 2 天）
+	guest_box = VBoxContainer.new()
+	guest_box.add_theme_constant_override("separation", 2)
+	prep_box.add_child(guest_box)
+	guest_box.add_child(_label("街坊的请求（最多答应 2 件）", &"Sub"))
+	guest_rows = []
+	for c in main.guest_commitment_defs:
+		var cid := String(c.get("id", ""))
+		var row := HBoxContainer.new()
+		row.add_theme_constant_override("separation", 6)
+		var offer := _label("", &"Micro")
+		offer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		offer.clip_text = true
+		row.add_child(offer)
+		var acc := _button("答应", &"Compact", func(): main.accept_commitment(cid))
+		acc.custom_minimum_size = Vector2(48, 24)
+		var dec := _button("婉拒", &"Compact", func(): main.decline_commitment(cid))
+		dec.custom_minimum_size = Vector2(48, 24)
+		var state := _label("", &"Micro")
+		row.add_child(acc)
+		row.add_child(dec)
+		row.add_child(state)
+		guest_box.add_child(row)
+		guest_rows.append({"id": cid, "offer": offer, "accept": acc, "decline": dec, "state": state})
+	guest_limit = _label("最多答应 2 件", &"Micro")
+	guest_box.add_child(guest_limit)
+
+	# 今日承诺（三选一，横排：一行放得下 5 品项的账本）
 	prep_box.add_child(_label("今日承诺（选一个）", &"Sub"))
 	commit_buttons = []
+	var crow := HBoxContainer.new()
+	crow.add_theme_constant_override("separation", 6)
 	for c in main.content.get("daily_commitments", []):
 		var cid := String(c.get("id", ""))
-		var b := _button("", &"Compact", func(): main.set_commitment(cid))
-		b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-		b.custom_minimum_size.y = 30
-		prep_box.add_child(b)
+		var b := _button(String(c.get("name", "")), &"Compact", func(): main.set_commitment(cid))
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.custom_minimum_size.y = 28
+		crow.add_child(b)
 		commit_buttons.append({"id": cid, "button": b})
+	prep_box.add_child(crow)
+	commit_desc = _label("", &"Micro")
+	prep_box.add_child(commit_desc)
 	commit_hint = _label("", &"Micro")
 	prep_box.add_child(commit_hint)
-	prep_box.add_child(_label("今日承诺会在收摊结算。", &"Micro"))
 
 	# 品项价格行（5）+ 备货行（2），共 7 个字段，与 main._fields() 同序
 	field_rows = []
@@ -278,14 +329,14 @@ func _build_ledger() -> void:
 		row.add_child(accent)
 		var icon := _icon_rect(id, 24)
 		row.add_child(icon)
-		var nm := _label(String(it.get("name", "")), &"Sub")
+		var nm := _label(String(it.get("name", "")), &"Micro")
 		nm.custom_minimum_size.x = 56
 		row.add_child(nm)
 		var cost := _label("", &"Micro")
 		cost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		cost.clip_text = true
 		row.add_child(cost)
-		var val := _label("", &"BodyStrong")
+		var val := _label("", &"Sub")
 		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		val.custom_minimum_size.x = 88
 		row.add_child(val)
@@ -306,13 +357,13 @@ func _build_ledger() -> void:
 		accent.custom_minimum_size = Vector2(2, 28)
 		accent.color = Color.TRANSPARENT
 		row.add_child(accent)
-		var nm := _label(String(ing[1]) + "备货", &"Sub")
+		var nm := _label(String(ing[1]) + "备货", &"Micro")
 		nm.custom_minimum_size.x = 86
 		row.add_child(nm)
 		var cost := _label("", &"Micro")
 		cost.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		row.add_child(cost)
-		var val := _label("", &"BodyStrong")
+		var val := _label("", &"Sub")
 		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		val.custom_minimum_size.x = 88
 		row.add_child(val)
@@ -327,22 +378,26 @@ func _build_ledger() -> void:
 		field_rows.append({"accent": accent, "label": nm, "value": val, "minus": minus, "plus": plus, "icon": null, "cost": cost})
 		fi += 1
 
+	reserve_label = _label("", &"Micro")
+	reserve_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prep_footer.add_child(reserve_label)
+
 	var rent_row := HBoxContainer.new()
 	rent_label = _label("", &"Sub")
 	rent_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rent_gap = _label("", &"BodyStrong")
 	rent_row.add_child(rent_label)
 	rent_row.add_child(rent_gap)
-	prep_box.add_child(rent_row)
+	prep_footer.add_child(rent_row)
 	rent_bar = ProgressBar.new()
 	rent_bar.custom_minimum_size.y = 6
 	rent_bar.max_value = 100.0
 	rent_bar.show_percentage = false
-	prep_box.add_child(rent_bar)
+	prep_footer.add_child(rent_bar)
 
 	open_button = _button("开门（空格）", &"Primary", func(): main._open_shop())
 	open_button.custom_minimum_size.y = 48
-	prep_box.add_child(open_button)
+	prep_footer.add_child(open_button)
 
 	footer_hint = _label("↑↓ 选行 · ←→ 调整 · 空格 开门", &"Micro")
 	footer_hint.visible = false
@@ -350,9 +405,16 @@ func _build_ledger() -> void:
 	_build_service()
 
 func _build_service() -> void:
+	svc_scroll = ScrollContainer.new()
+	svc_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	svc_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	svc_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	svc_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ledger_vbox.add_child(svc_scroll)
 	service_box = VBoxContainer.new()
 	service_box.add_theme_constant_override("separation", 8)
-	ledger_vbox.add_child(service_box)
+	service_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	svc_scroll.add_child(service_box)
 
 	var sum := HBoxContainer.new()
 	svc_income = _label("", &"Body")
@@ -391,6 +453,8 @@ func _build_service() -> void:
 	service_box.add_child(stock_row)
 	stock_can = _label("", &"Sub")
 	service_box.add_child(stock_can)
+	svc_reserve = _label("", &"Micro")
+	service_box.add_child(svc_reserve)
 
 	log_rows = []
 	for i in range(6):
@@ -480,11 +544,11 @@ func _build_settle() -> void:
 	var card := PanelContainer.new()
 	card.theme_type_variation = &"Card"
 	card.set_anchors_preset(Control.PRESET_CENTER)
-	card.custom_minimum_size = Vector2(760, 580)
+	card.custom_minimum_size = Vector2(760, 620)
 	card.offset_left = -380
 	card.offset_right = 380
-	card.offset_top = -290
-	card.offset_bottom = 290
+	card.offset_top = -310
+	card.offset_bottom = 310
 	settle.add_child(card)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
@@ -530,6 +594,9 @@ func _build_settle() -> void:
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		v.add_child(l)
 		settle_logs.append(l)
+	settle_forecast = _label("", &"Sub")
+	settle_forecast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(settle_forecast)
 	settle_hint = _label("", &"Body")
 	settle_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	settle_hint.add_theme_color_override("font_color", Palette.SEAL_TEXT)
@@ -661,7 +728,6 @@ func _sync_scale(force: bool) -> void:
 	footer_hint.visible = not comp
 	key_row.visible = not comp
 	ledger_vbox.add_theme_constant_override("separation", 6 if comp else 8)
-	ledger_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO if comp else ScrollContainer.SCROLL_MODE_DISABLED
 	for row in field_rows:
 		row["minus"].custom_minimum_size = Vector2(32, 24) * ui
 		row["plus"].custom_minimum_size = Vector2(32, 24) * ui
@@ -690,8 +756,9 @@ func refresh() -> void:
 	if show_ledger:
 		var sb = ledger.get_theme_stylebox("panel")
 		_refresh_hud()
-		prep_box.visible = phase == main.Phase.PREP
-		service_box.visible = phase == main.Phase.SERVICE
+		prep_scroll.visible = phase == main.Phase.PREP
+		prep_footer.visible = phase == main.Phase.PREP
+		svc_scroll.visible = phase == main.Phase.SERVICE
 		if phase == main.Phase.PREP:
 			_refresh_prep()
 		else:
@@ -719,17 +786,50 @@ func _refresh_header() -> void:
 
 func _refresh_prep() -> void:
 	_refresh_header()
+	if _prep_day != int(main.day):
+		_prep_day = int(main.day)
+		prep_scroll.scroll_vertical = 0
 	event_note.visible = not compact
-	for c in main.content.get("daily_commitments", []):
-		var cid := String(c.get("id", ""))
-		for entry in commit_buttons:
-			if String(entry["id"]) == cid:
-				var sel := cid == String(main.daily_commitment_id)
-				var b: Button = entry["button"]
-				b.text = "%s · %s → %s" % [c.get("name", ""), main._commit_desc(c), main._commit_reward_text(c)]
-				b.theme_type_variation = &"CompactPrimary" if sel else &"Compact"
-				break
+	forecast_label.visible = String(main.forecast_text) != ""
+	forecast_label.text = "预报：%s" % main.forecast_text
+	var show_guests: bool = int(main.day) == 2 and not main.guest_commitment_defs.is_empty()
+	guest_box.visible = show_guests
+	if show_guests:
+		var can_more: bool = main.can_accept_more()
+		for entry in guest_rows:
+			var cid := String(entry["id"])
+			var c: Dictionary = main._guest_commitment(cid)
+			var st := String(main.commitment_status(cid))
+			entry["offer"].text = String(c.get("body", ""))
+			var decided := st != ""
+			entry["accept"].visible = not decided
+			entry["decline"].visible = not decided
+			entry["accept"].disabled = not can_more
+			entry["state"].visible = decided
+			if decided:
+				entry["state"].text = {"accepted": "已答应", "done": "已兑现", "broken": "已违约", "declined": "已婉拒"}.get(st, "")
+			var col: Color = Palette.GOOD if (st == "accepted" or st == "done") else (Palette.BAD if st == "broken" else Palette.INK_FAINT)
+			entry["state"].add_theme_color_override("font_color", col)
+		guest_limit.visible = not can_more
+	var rline: String = main.reserve_line()
+	reserve_label.visible = rline != ""
+	reserve_label.text = rline
+	var short: Array = main.reserve_shortfall()
+	if not short.is_empty():
+		var s0: Dictionary = short[0]
+		reserve_label.text = "%s（还差 %d 份%s）" % [rline, int(s0["need"]), String(s0["label"])]
+		reserve_label.add_theme_color_override("font_color", Palette.BAD)
+	else:
+		reserve_label.add_theme_color_override("font_color", Palette.INK_FAINT)
+	for entry in commit_buttons:
+		var cid := String(entry["id"])
+		var cc: Dictionary = main._commitment_by_id(cid)
+		var sel := cid == String(main.daily_commitment_id)
+		var b: Button = entry["button"]
+		b.text = String(cc.get("name", cid))
+		b.theme_type_variation = &"CompactPrimary" if sel else &"Compact"
 	var cur: Dictionary = main._commitment()
+	commit_desc.text = ("%s → %s" % [main._commit_desc(cur), main._commit_reward_text(cur)]) if not cur.is_empty() else ""
 	commit_hint.text = String(cur.get("hint", "")) if not compact else ""
 	var fs: Array = main._fields()
 	for i in range(mini(fs.size(), field_rows.size())):
@@ -778,7 +878,9 @@ func _refresh_service() -> void:
 		entry["count"].text = str(n)
 		entry["count"].add_theme_color_override("font_color", Palette.BAD if n <= 0 else Palette.INK)
 		entry["tile"].add_theme_stylebox_override("panel", tile_style_low if n <= 1 else tile_style)
-	stock_can.text = "可卖 蛋 %d · 肉 %d" % [int(main.stock_egg), int(main.stock_meat)]
+	stock_can.text = "可卖 蛋 %d · 肉 %d" % [int(main.sellable_egg()), int(main.sellable_meat())]
+	svc_reserve.visible = int(main.reserved_egg) > 0 or int(main.reserved_meat) > 0
+	svc_reserve.text = "预留 蛋 %d · 肉 %d" % [int(main.reserved_egg), int(main.reserved_meat)]
 	var lines: Array = main.day_lines
 	var start := maxi(0, lines.size() - log_rows.size())
 	for i in range(log_rows.size()):
@@ -851,18 +953,24 @@ func _refresh_settle() -> void:
 	for id in main.item_ids:
 		var nm := String(main._item(String(id)).get("short", id))
 		sold_parts.append("%s%d" % [nm, int(main.sold_by_item.get(id, 0))])
+	var guest_parts: Array = []
+	for a in main.accepted:
+		if int(a.get("last_day", -1)) == int(main.day):
+			var gc: Dictionary = main._guest_commitment(String(a.get("id", "")))
+			guest_parts.append("%s %s" % [main._guest_name(gc), "兑现" if bool(a.get("last_ok", false)) else "违约"])
+	var guest_row := "—" if guest_parts.is_empty() else " · ".join(guest_parts)
 	var rows: Array = [
 		["收入", "+" + main._yuan(main.income), Palette.GOOD],
 		["成本", "−" + main._yuan(main.cost), Palette.BAD],
 		["剩货", ("%d 份 · 白花 %s" % [int(main.leftover), main._yuan(main.leftover_cost)]) if int(main.leftover) > 0 else "0 份", Palette.BAD if int(main.leftover) > 0 else Palette.INK_SOFT],
 		["卖出", " · ".join(sold_parts), Palette.INK_SOFT],
 		["今日承诺", commit_row, Palette.GOOD if commit_ok else Palette.INK_SOFT],
+		["街坊承诺", guest_row, Palette.INK_SOFT],
 		["手上", main._yuan(main.money), Palette.INK],
-		["", "", Palette.INK_SOFT],
 	]
 	var ev_amt := int(main.morning_event.get("bonus", 0)) - int(main.morning_event.get("fee", 0))
 	if ev_amt != 0:
-		rows[5][1] = "%s（账外 %s）" % [main._yuan(main.money), main._signed(ev_amt)]
+		rows[6][1] = "%s（账外 %s）" % [main._yuan(main.money), main._signed(ev_amt)]
 	for i in range(settle_rows.size()):
 		var row: Dictionary = settle_rows[i]
 		var data: Array = rows[i] if i < rows.size() else ["", "", Palette.INK_SOFT]
@@ -883,12 +991,14 @@ func _refresh_settle() -> void:
 			settle_logs[i].visible = true
 		else:
 			settle_logs[i].visible = false
+	settle_forecast.visible = String(main.forecast_text) != ""
+	settle_forecast.text = "明日预报：%s" % main.forecast_text
 	settle_hint.text = "回车 → " + ("下一天" if int(main.day) < int(main.balance.get("days", 3)) else "交房租")
 	stamp.visible = true
 
 func _refresh_choice() -> void:
 	var kind := String(main.choice.get("kind", ""))
-	choice_chip.text = {"wang": "王阿姨", "li": "小李", "zhou": "工地老周", "event": String(main.morning_event.get("name", "事件"))}.get(kind, "街坊")
+	choice_chip.text = {"reserve": "承诺预留", "event": String(main.morning_event.get("name", "事件"))}.get(kind, "街坊")
 	choice_body.text = String(main.choice.get("text", ""))
 	var opts: Array = main.choice.get("options", [])
 	for i in range(choice_buttons.size()):

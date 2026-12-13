@@ -77,7 +77,7 @@
       "id": "double_meat",
       "name": "双肉肠",
       "short": "双肉",
-      "icon": "meat_roll",
+      "icon": "double_meat_roll",
       "cost": {"egg": 0, "meat": 2},
       "price_key": "double_meat_price",
       "price_default": 800,
@@ -161,8 +161,89 @@
       "target_source": "literal",
       "target_key": "",
       "target_value": 0,
-      "reward": {"rent_cut": 800},
+      "reward": {"rent_cut": 1200},
       "hint": "多备，宁可剩也不能断"
     }
-  ]
+  ],
+  "guests": [
+    {"id": "wang", "name": "王阿姨", "appear": {"days": [1, 2, 3], "arrival_index": 2}, "order": {"egg": 1}, "patience_mul": 1.0, "commitment_id": "wang_keep_egg"},
+    {"id": "student", "name": "学生小妹", "appear": {"days": [1, 2], "arrival_index": 4}, "order": {"egg": 1}, "patience_mul": 1.0, "commitment_id": "student_exam_discount"},
+    {"id": "li", "name": "小李", "appear": {"days": [2], "arrival_index": 5}, "order": {"meat": 2}, "patience_mul": 1.0, "commitment_id": "li_credit"},
+    {"id": "zhou", "name": "工地老周", "appear": {"days": [2], "arrival_index": 6}, "order": {"mixed": 1}, "patience_mul": 1.0, "commitment_id": "zhou_wholesale"}
+  ],
+  "guest_commitments": [
+    {
+      "id": "wang_keep_egg",
+      "guest_id": "wang",
+      "offer_day": 2,
+      "title": "给王阿姨的孙子留一份",
+      "body": "王阿姨想每天给孙子带一份蛋肠。",
+      "options": [
+        {"id": "accept", "label": "答应，每天留 1 蛋", "reserve": {"egg": 1}, "duration": "daily"},
+        {"id": "decline", "label": "婉拒，照常卖"}
+      ],
+      "fulfill": {"type": "reserve_used"},
+      "reward": {"rep": 0.1, "flag": "wang_promise_done", "extra_customers_day": 3, "extra_customers": 2},
+      "breach": {"rep": -0.3, "flag": "wang_broken"},
+      "settle_text_fulfill": "王阿姨的孙子吃上了你留的蛋肠。",
+      "settle_text_breach": "王阿姨今天没等到那份蛋肠。"
+    },
+    {
+      "id": "zhou_wholesale",
+      "guest_id": "zhou",
+      "offer_day": 2,
+      "title": "工地的每天 5 份",
+      "body": "工地每天订 5 份蛋肉肠，批发少 ¥1。",
+      "options": [
+        {"id": "accept", "label": "答应，每天留 5 份", "reserve": {"egg": 5, "meat": 5}, "duration": "daily"},
+        {"id": "decline", "label": "不接"}
+      ],
+      "fulfill": {"type": "reserve_used"},
+      "reward": {"rep": 0.1, "flag": "zhou_promise_done", "extra_customers_day": 3, "extra_customers": 2},
+      "breach": {"rep": -0.2, "flag": "zhou_broken"},
+      "settle_text_fulfill": "老周拿走了 5 份蛋肉肠。",
+      "settle_text_breach": "老周只拿到 {n}/5 份，脸色不太好。"
+    },
+    {
+      "id": "student_exam_discount",
+      "guest_id": "student",
+      "offer_day": 2,
+      "title": "考试周的折扣",
+      "body": "小妹说考试周能不能便宜一块。",
+      "options": [
+        {"id": "accept", "label": "答应，第 2 天蛋肠 −¥1", "reserve": {}, "duration": "daily", "discount": {"item": "egg", "amount": 100, "day": 2}},
+        {"id": "decline", "label": "不便宜"}
+      ],
+      "fulfill": {"type": "served"},
+      "reward": {"flag": "student_promise_done", "extra_customers_day": 3, "extra_customers": 2},
+      "breach": {"flag": "student_broken"},
+      "settle_text_fulfill": "小妹带了两个同学来。",
+      "settle_text_breach": ""
+    },
+    {
+      "id": "li_credit",
+      "guest_id": "li",
+      "offer_day": 2,
+      "title": "小李赊账",
+      "body": "小李想赊 ¥6，明天还 ¥8。",
+      "options": [
+        {"id": "accept", "label": "让他赊", "reserve": {}, "duration": "daily", "loan": {"amount": 600, "repay": 800, "repay_day": 3}},
+        {"id": "decline", "label": "介绍他去隔壁修车铺"}
+      ],
+      "fulfill": {"type": "repaid"},
+      "reward": {"flag": "li_promise_done"},
+      "breach": {"flag": "li_broken"},
+      "settle_text_fulfill": "小李把赊的账还了。",
+      "settle_text_breach": ""
+    }
+  ],
+  "forecast": {
+    "accuracy": 0.7,
+    "pool": ["rain", "cold", "clear"],
+    "texts": {
+      "rain": ["明天多半有雨，也可能只是阴。", "收摊时听天气预报说，明天要下雨。"],
+      "cold": ["明天要降温，记得多备蛋肠。", "明天可能冷一阵。"],
+      "clear": ["明天看着是晴天。", "明天应该是个好天。"]
+    }
+  }
 }

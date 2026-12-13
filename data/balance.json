@@ -52,5 +52,5 @@
   "double_meat_price": 8.0,
   "commit_margin_target": 25.0,
   "commit_volume_cash": 8.0,
-  "commit_nostock_rent_cut": 8.0
+  "commit_nostock_rent_cut": 12.0
 }

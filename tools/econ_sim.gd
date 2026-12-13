@@ -13,8 +13,9 @@ extends SceneTree
 ##   --content=<路径>      内容表（默认 res://data/content.json）
 ##   --strategies=<路径>   策略 CSV，列：
 ##                         name,egg_price,meat_price,mixed_price,double_egg_price,double_meat_price,
-##                         stock_egg,stock_meat,commit1,commit2,commit3,guest
-##                         commitN = 第 N 天的每日承诺 id；guest = 0 答应 / 1 婉拒（沿用现有选择框）
+##                         stock_egg,stock_meat,commit1,commit2,commit3,accept
+##                         commitN = 第 N 天的每日承诺 id；accept = 用 | 分隔的街坊承诺 id
+##                         （如 wang|zhou；最多 2 条，与游戏内上限一致）
 ##   --gaps=0,2            出餐节奏（秒/份）；空字符串表示不跑节奏对比
 ##   --daily-costs=0,3,5   出摊成本扫描（第一个策略、最后一个 gaps 节奏）；空字符串关闭
 ##   --out=<路径>          结果 TSV；不传则只打印到 stdout
@@ -32,23 +33,25 @@ const BUILTIN_STRATEGIES := [
 	{
 		"name": "好打法",
 		"prices": {"egg": 6.0, "meat": 6.0, "mixed": 7.0, "double_egg": 8.0, "double_meat": 9.0},
-		"stock": {"egg": 9, "meat": 7},
+		# §5.2 写的是 9/7；M-B1 答应王阿姨+老周后要预留 6 蛋 5 肉，
+		# 9/7 只剩 3/2 可卖、零断货几乎必败，故按“好打法会多备”改为 14/12。
+		"stock": {"egg": 14, "meat": 12},
 		"commit": ["margin", "nostock", "margin"],
-		"guest": 0,
+		"accept": ["wang", "zhou"],
 	},
 	{
 		"name": "中间",
 		"prices": {"egg": 5.0, "meat": 5.0, "mixed": 6.0, "double_egg": 7.0, "double_meat": 8.0},
 		"stock": {"egg": 12, "meat": 10},
 		"commit": ["volume", "volume", "volume"],
-		"guest": 0,
+		"accept": ["zhou"],
 	},
 	{
 		"name": "差打法",
 		"prices": {"egg": 3.5, "meat": 3.5, "mixed": 4.0, "double_egg": 5.0, "double_meat": 5.5},
 		"stock": {"egg": 3, "meat": 2},
 		"commit": ["nostock", "nostock", "nostock"],
-		"guest": 1,
+		"accept": [],
 	},
 ]
 
@@ -56,7 +59,7 @@ const COLUMNS := [
 	"section", "strategy", "scheme", "tag", "runs", "day", "commit_id",
 	"rent_pct", "fold_pct", "survive_pct", "belong_pct",
 	"vol_pct", "margin_pct", "nostock_pct", "commit_pct",
-	"commit_done", "commit_broken",
+	"commit_done", "commit_broken", "guest_done", "guest_broken",
 	"avg_money", "avg_income", "avg_cost", "avg_gross",
 	"avg_sold", "avg_sold_total",
 	"egg_sold", "meat_sold", "mixed_sold", "double_egg_sold", "double_meat_sold",
@@ -208,12 +211,16 @@ func _read_strategies(path: String) -> Array:
 		var l := line.strip_edges()
 		if l == "" or l.begins_with("#"):
 			continue
-		var cells := l.split(",", false)
+		var cells := l.split(",", true)  # 保留行尾空列（accept 可以为空）
 		if cells.size() < 12:
 			push_warning("[econ_sim] 策略行字段不足 12 个，跳过：%s" % l)
 			continue
 		if cells[0].strip_edges().to_lower() == "name":
 			continue
+		var accept: Array = []
+		for x in cells[11].split("|", false):
+			if x.strip_edges() != "":
+				accept.append(x.strip_edges())
 		out.append({
 			"name": cells[0].strip_edges(),
 			"prices": {
@@ -225,7 +232,7 @@ func _read_strategies(path: String) -> Array:
 			},
 			"stock": {"egg": int(cells[6].strip_edges()), "meat": int(cells[7].strip_edges())},
 			"commit": [cells[8].strip_edges(), cells[9].strip_edges(), cells[10].strip_edges()],
-			"guest": int(cells[11].strip_edges()),
+			"accept": accept,
 		})
 	return out
 
@@ -265,6 +272,9 @@ func _new_game(seed_value: int, bal: Dictionary) -> Node:
 func _apply(g, s: Dictionary, day_idx: int) -> void:
 	if not g.choice.is_empty():
 		g._choose(0)  # 事件二选一：取第一项（等货 / 少备）
+	if day_idx == 1:
+		for cid in s.get("accept", []):
+			g.accept_commitment(String(cid))
 	var prices: Dictionary = s.get("prices", {})
 	for id in g.item_ids:
 		if prices.has(id):
@@ -301,6 +311,8 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 	var commit_broken := 0
 	var commit_days: Dictionary = {}
 	var commit_ok: Dictionary = {}
+	var guest_done := 0
+	var guest_broken := 0
 	var day_runs := 0
 	var per_day: Array = []
 	for d in range(days):
@@ -312,6 +324,8 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 		for d in range(days):
 			_apply(g, s, d)
 			g._open_shop()
+			if int(g.phase) != g.Phase.SERVICE and not g.choice.is_empty() and String(g.choice.get("kind", "")) == "reserve":
+				g._choose(1)  # 备货不足也照常开门（违约），符合差打法的设定
 			if int(g.phase) != g.Phase.SERVICE:
 				blocked = true
 				break
@@ -378,6 +392,8 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 			fold += 1
 		if int(g.protection) > 0:
 			protect += 1
+		guest_done += int(g.commitments_done)
+		guest_broken += int(g.commitments_broken)
 		money_sum += int(g.money)
 		sold_sum += int(g.sold)
 		g.free()
@@ -393,6 +409,7 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 		"nostock_pct": _pct(int(commit_ok.get("nostock", 0)), int(commit_days.get("nostock", 0))),
 		"commit_pct": _pct(commit_done, day_runs),
 		"commit_done": str(commit_done), "commit_broken": str(commit_broken),
+		"guest_done": str(guest_done), "guest_broken": str(guest_broken),
 		"avg_money": _yuan_avg(money_sum, runs), "avg_income": _yuan_avg(income_sum, runs),
 		"avg_cost": _yuan_avg(cost_sum, runs), "avg_gross": _yuan_avg(gross_sum, runs),
 		"avg_sold": _num(sold_sum, runs, 1), "avg_sold_total": _num(sold_total, runs, 1),
@@ -415,7 +432,7 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 			"rent_pct": "", "fold_pct": "", "survive_pct": "", "belong_pct": "",
 			"vol_pct": "", "margin_pct": "", "nostock_pct": "",
 			"commit_pct": _pct(int(st["commit_ok"]), n),
-			"commit_done": "", "commit_broken": "",
+			"commit_done": "", "commit_broken": "", "guest_done": "", "guest_broken": "",
 			"avg_money": "", "avg_income": "", "avg_cost": "",
 			"avg_gross": _yuan_avg(int(st["gross"]), n),
 			"avg_sold": _num(int(st["sold"]), n, 1), "avg_sold_total": "",
