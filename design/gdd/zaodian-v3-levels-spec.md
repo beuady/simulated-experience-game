@@ -44,7 +44,7 @@
 - **口碑**：`next_rep = clamp(prev_rep, 1.8, 4.8)`。
 - **街坊关系**：`guest_relations[guest_id]` 字典原样带入下一关（记录 `status: "unmet"|"fulfilled"|"broken"`、`fulfilled_count`、`broken_count`）。已兑现过的街坊在后续关卡开场账本多一句熟人问候，并在该关首次光顾触发轻量熟客回馈（默认 `+1` 随行熟客或小费概率 `+0.05`，可通过 `content.json` 配置）。
 - **生料继承（`stock_egg / stock_meat`）**：
-  - 关末剩余的蛋与肉生料直接带入下一关第 1 天开局：`next_stock_egg = min(prev_stock_egg, max_stock)`，`next_stock_meat = min(prev_stock_meat, max_stock)`（`max_stock` 默认 30，或取下一关起始备货上限）；
+  - 关末剩余的蛋与肉生料直接带入下一关第 1 天开局：`next_stock_egg = min(prev_stock_egg, carry_stock_max.egg)`，`next_stock_meat = min(prev_stock_meat, carry_stock_max.meat)`，**继承封顶 `carry_stock_max = { egg: 10, meat: 10 }`**（主人 2026-12-14 批准；同时不超过下一关起始备货上限 `max_stock`，默认 30）；
   - 下一关开局 PREP 阶段直接可见并计入初始库存，玩家在此基础上决定是否额外补货（不再重复扣款）。
 - **打包区成品不继承**：
   - 关末先按现有规则将打包区未售出成品（及在笼未蒸完份数）结算为 `waste_units / waste_cost`（并计入零断货回收基数），结算完成后**彻底清零**，不带入下一关。
@@ -147,6 +147,7 @@ M1 范围：**关卡框架 + 目标判定器 + 快照/结转 + 印章判定 + �
   "rep_max": 4.8,
   "keep_guest_relations": true,
   "carry_raw_stock": true,
+  "carry_stock_max": { "egg": 10, "meat": 10 },
   "reset_packed": true
 },
 "chapters": [
@@ -315,7 +316,7 @@ M1 范围：**关卡框架 + 目标判定器 + 快照/结转 + 印章判定 + �
    - 1-4 解锁 `double_egg`、1-5 解锁 `double_meat` 后单份蒸时拉长至 5s 且单一原料消耗翻倍，构成中后段真正的难度阶梯；若 M2 全 5 品项关卡（1-5 / 1-6）实测好打法零断货仍略低于 55%，再将 `patience` 从 `14.0` 微调至 `15.0`（或仅把双料蒸时从 5s 微调至 4.5s）。
 3. **生料继承的经济影响与防套利观察**：
    - 生料 100% 跨关继承会直接降低下一关第 1 天的备货现金支出；同时存在「第 3 天收摊前故意用余钱囤满生料（绕过 30% 现金结转）」的套利风险。
-   - 在 `econ_sim --campaign` 串联调参时重点观测继承生料后的后段通关率：若 1-4 ~ 1-6 明显过松，优先给继承生料增加单独封顶（如 `carry_stock_max = 10` 蛋 / `10` 肉），其次再微调 1-4 ~ 1-6 房租 +¥5~¥10。
+   - 在 `econ_sim --campaign` 串联调参时重点观测继承生料后的后段通关率：生料继承已按主人批准封顶 `carry_stock_max = { egg: 10, meat: 10 }`；若 1-4 ~ 1-6 仍明显偏松，再微调 1-4 ~ 1-6 房租 +¥5~¥10（优先于继续收紧封顶）。
 
 ---
 
