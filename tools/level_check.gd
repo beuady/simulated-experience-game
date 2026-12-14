@@ -20,6 +20,7 @@ func _initialize() -> void:
 
 	var g = _new_game(main_script, balance, content)
 	_check_goals()
+	_check_m2_goals()
 	_check_stamps()
 	_check_carryover()
 	_check_stock_carryover(g)
@@ -29,6 +30,8 @@ func _initialize() -> void:
 	_check_snapshot_and_retry(g)
 	_check_replay_keeps_progress(g)
 	_check_unknown_type(main_script, balance, content)
+	_check_m2_mechanics(main_script, balance, content)
+	_check_old_save_compat(main_script, balance, content)
 	_check_save_roundtrip()
 	_check_corrupt_save()
 
@@ -79,7 +82,10 @@ func _base_summary() -> Dictionary:
 		"daily_commit_done": 2,
 		"guest_fulfilled": ["wang"],
 		"guest_broken": [],
+		"guests_met": [],
+		"guests_lost": [],
 		"event_days": {},
+		"bankrupt": false,
 	}
 
 
@@ -110,6 +116,48 @@ func _check_goals() -> void:
 	ok(not LevelGoals.is_known("not_a_type"), "未知类型不应通过 is_known")
 	var text: String = LevelGoals.format_progress({"type": "total_sold", "target": 24}, s)
 	eq(text, "卖出 26 / 24 份", "进度文本 total_sold")
+
+
+func _check_m2_goals() -> void:
+	var s := _base_summary()
+	s["nostock_streak_max"] = 2
+	s["total_gross"] = 16500
+	s["guests_met"] = ["chen"]
+	s["event_days"] = {"rush_hour": {"survived": false, "stockouts": 3}}
+	var cases := [
+		[{"type": "nostock_streak", "target": 2}, true],
+		[{"type": "nostock_streak", "target": 3}, false],
+		[{"type": "total_gross", "target": 16500}, true],
+		[{"type": "total_gross", "target": 16501}, false],
+		[{"type": "guest_fulfilled_min", "target": 1}, true],
+		[{"type": "guest_fulfilled_min", "target": 2}, false],
+		[{"type": "event_survived", "event_id": "rush_hour", "max_stockouts": 3, "target": 1}, true],
+		[{"type": "event_survived", "event_id": "rush_hour", "max_stockouts": 2, "target": 1}, false],
+		[{"type": "event_survived", "event_id": "rain", "max_stockouts": 3, "target": 1}, false],
+		[{"type": "guest_zero_breach_and_met", "guest_id": "chen", "target": 1}, true],
+		[{"type": "guest_zero_breach_and_met", "guest_id": "wang", "target": 1}, false],
+	]
+	for c in cases:
+		eq(bool(LevelGoals.evaluate(c[0], s)["done"]), bool(c[1]),
+			"M2 目标 %s 判定" % c[0]["type"])
+	var broken := s.duplicate(true)
+	broken["guest_broken"] = ["wang"]
+	ok(not bool(LevelGoals.evaluate(
+		{"type": "guest_zero_breach_and_met", "guest_id": "chen", "target": 1}, broken)["done"]),
+		"有违约时小陈印不成立")
+	var lost := s.duplicate(true)
+	lost["guests_met"] = []
+	ok(not bool(LevelGoals.evaluate(
+		{"type": "guest_zero_breach_and_met", "guest_id": "chen", "target": 1}, lost)["done"]),
+		"小陈流失时小陈印不成立")
+	eq(LevelGoals.M2_TYPES.size(), 5, "M2 目标类型应为 5 种")
+	eq(LevelGoals.known_types().size(), 13, "M1+M2 目标类型应为 13 种")
+	ok(LevelGoals.validate_goal({"type": "event_survived", "target": 1}).size() == 2,
+		"event_survived 缺 event_id / max_stockouts 应报错")
+	eq(LevelGoals.format_progress({"type": "nostock_streak", "target": 2}, s),
+		"连续零断货 2 / 2 天", "进度文本 nostock_streak")
+	eq(LevelGoals.format_progress({"type": "total_gross", "target": 16500}, s),
+		"毛利 ¥165.00 / ¥165.00", "进度文本 total_gross")
 
 
 func _check_stamps() -> void:
@@ -217,19 +265,37 @@ func _check_stock_carryover(g: Node) -> void:
 
 
 func _check_level_config(g: Node) -> void:
-	eq(g.level_order, ["1-1", "1-2", "1-3"], "章节关卡顺序")
+	eq(g.level_order, ["1-1", "1-2", "1-3", "1-4", "1-5", "1-6"], "章节关卡顺序")
 	for lid in ["1-1", "1-2", "1-3"]:
 		var cfg: Dictionary = g.level_by_id[lid]
 		eq(cfg["unlocked_items"], ["egg", "meat", "mixed"], "%s 仅 3 基础品项" % lid)
 		eq(int(cfg["days"]), 3, "%s 三天" % lid)
+	eq(g.level_by_id["1-4"]["unlocked_items"], ["egg", "meat", "mixed", "double_egg"],
+		"1-4 解锁双蛋肠")
+	eq(g.level_by_id["1-5"]["unlocked_items"], ["egg", "meat", "mixed", "double_egg", "double_meat"],
+		"1-5 解锁双肉肠")
+	eq(g.level_by_id["1-6"]["unlocked_items"], ["egg", "meat", "mixed", "double_egg", "double_meat"],
+		"1-6 全 5 品项")
 	eq(int(g.level_by_id["1-1"]["rent"]), 0, "1-1 免租")
 	eq(int(g.level_by_id["1-2"]["rent"]), 8000, "1-2 房租 ¥80")
 	eq(int(g.level_by_id["1-3"]["rent"]), 6000, "1-3 软租 ¥60")
+	eq(int(g.level_by_id["1-4"]["rent"]), 8500, "1-4 房租 ¥85")
+	eq(int(g.level_by_id["1-5"]["rent"]), 9500, "1-5 房租 ¥95")
+	eq(int(g.level_by_id["1-6"]["rent"]), 11500, "1-6 房租 ¥115")
 	eq(bool(g.level_by_id["1-3"]["enable_daily_commitments"]), true, "1-3 启用每日承诺")
 	eq(String(g.level_by_id["1-3"]["stamp_rules"]["stamp2"]["type"]),
 		"daily_commit_done_min", "1-3 第 2 印为每日承诺")
-	var p: Dictionary = g.level_by_id["1-1"]["event_pools"]
-	eq(p["1"], ["clear"], "1-1 全晴天")
+	eq(String(g.level_by_id["1-4"]["primary_goals"][0]["type"]), "nostock_streak",
+		"1-4 主目标为连续零断货")
+	var ev5: Dictionary = g.level_by_id["1-5"]["primary_goals"][0]
+	eq(String(ev5["type"]), "event_survived", "1-5 主目标含早高峰事件")
+	eq(String(ev5["event_id"]), "rush_hour", "1-5 事件为 rush_hour")
+	eq(int(ev5["max_stockouts"]), 3, "1-5 早高峰失客上限 3")
+	eq(g.level_by_id["1-5"]["event_pools"]["2"], ["rush_hour"], "1-5 第 2 天固定早高峰")
+	eq(String(g.level_by_id["1-6"]["stamp_rules"]["stamp3"]["type"]),
+		"guest_zero_breach_and_met", "1-6 第 3 印含小陈")
+	eq(String(g.level_by_id["1-6"]["stamp_rules"]["stamp3"]["guest_id"]), "chen", "1-6 第 3 印绑定小陈")
+	eq(g.level_by_id["1-1"]["event_pools"]["1"], ["clear"], "1-1 全晴天")
 
 
 func _check_level_guests(main_script: GDScript, balance: Dictionary, content: Dictionary) -> void:
@@ -426,6 +492,136 @@ func _check_unknown_type(main_script: GDScript, balance: Dictionary, content: Di
 	ok(not g2.level_errors.is_empty(), "未知目标类型应产生启动错误")
 	ok(not g2.start_level("1-1"), "有配置错误的关卡拒绝开始")
 	g2.free()
+
+
+func _check_m2_mechanics(main_script: GDScript, balance: Dictionary, content: Dictionary) -> void:
+	# 1-6：小陈是口头街坊，不占「最多答应 2 件」的正式名额。
+	var g = _new_game(main_script, balance, content)
+	g.campaign = {"last_end_cash": 6000, "rep": 3.1, "guest_relations": {}}
+	g.level_records = {}
+	g.current_level_id = "1-6"
+	g.unlocked_levels = ["1-1", "1-2", "1-3", "1-4", "1-5", "1-6"]
+	ok(g.start_level("1-6", {"sim": true}), "1-6 可开始（小陈用例）")
+	eq(g._active_guest_defs().size(), 5, "1-6 启用 5 位街坊（含小陈）")
+	ok(g.is_guest_enabled("chen"), "1-6 启用小陈")
+	g.day = 2
+	g._prepare_day()
+	ok(g.verbal_guest_line().find("小陈") >= 0, "备货页显示小陈的口头承诺")
+	ok(g.accept_commitment("wang_keep_egg"), "1-6 第 2 天可答应王阿姨")
+	ok(g.accept_commitment("zhou_wholesale"), "1-6 第 2 天可答应老周")
+	eq(g.accepted.size(), 2, "正式承诺已满 2 条")
+	ok(not g.can_accept_more(), "正式承诺满 2 条后不能再答应")
+	ok(not g.is_accepted("chen"), "小陈不占正式承诺名额")
+	# 好好接待小陈 -> chen_met。
+	g.money = 12000
+	g.stock_egg = 10
+	g.stock_meat = 10
+	g._refresh_reserves()
+	g._do_open_shop()
+	var chen_c: Dictionary = {}
+	for c in g.arrivals:
+		if String(c.get("kind", "")) == "chen":
+			chen_c = c
+			break
+	ok(not chen_c.is_empty(), "1-6 第 2 天队伍里有小陈")
+	if not chen_c.is_empty():
+		g.arrivals.erase(chen_c)
+		g.packed["mixed"] = 1
+		g._serve_customer(chen_c)
+	ok(g.chen_met, "接待小陈后 chen_met 为真")
+	ok(g._met_guests().has("chen"), "关末摘要 guests_met 含 chen")
+	ok(not g._lost_guests().has("chen"), "接待后 guests_lost 不含 chen")
+
+	# 小陈断货 -> 流失，之后几天不再出现。
+	var gl = _new_game(main_script, balance, content)
+	gl.campaign = {"last_end_cash": 6000, "rep": 3.1, "guest_relations": {}}
+	gl.level_records = {}
+	gl.current_level_id = "1-6"
+	gl.unlocked_levels = ["1-1", "1-2", "1-3", "1-4", "1-5", "1-6"]
+	ok(gl.start_level("1-6", {"sim": true}), "1-6 可开始（小陈流失用例）")
+	gl.day = 2
+	gl._prepare_day()
+	gl.money = 12000
+	gl.stock_egg = 10
+	gl.stock_meat = 10
+	gl._refresh_reserves()
+	gl._do_open_shop()
+	var chen_l: Dictionary = {}
+	for c in gl.arrivals:
+		if String(c.get("kind", "")) == "chen":
+			chen_l = c
+			break
+	ok(not chen_l.is_empty(), "流失用例：第 2 天小陈在队伍里")
+	if not chen_l.is_empty():
+		gl._leave_customer(chen_l)
+	ok(gl.chen_lost, "小陈没等到 -> chen_lost")
+	ok(not gl.chen_met, "流失后 chen_met 为假")
+	ok(gl._lost_guests().has("chen"), "关末摘要 guests_lost 含 chen")
+	gl.day = 3
+	gl._prepare_day()
+	gl._build_customers()
+	var kinds: Array = gl.arrivals.map(func(a): return String(a.get("kind", "")))
+	ok(not kinds.has("chen"), "小陈流失后第 3 天不再出现")
+	gl.free()
+	g.free()
+
+	# 1-5 早高峰：第 2 天固定 rush_hour，客流间隔乘数 0.75。
+	var g5 = _new_game(main_script, balance, content)
+	g5.campaign = {"last_end_cash": 6000, "rep": 3.0, "guest_relations": {}}
+	g5.level_records = {}
+	g5.current_level_id = "1-5"
+	g5.unlocked_levels = ["1-1", "1-2", "1-3", "1-4", "1-5"]
+	ok(g5.start_level("1-5", {"sim": true}), "1-5 可开始（早高峰用例）")
+	g5.day = 2
+	g5.pending_event_id = "rush_hour"
+	g5._prepare_day()
+	eq(String(g5.morning_event.get("id", "")), "rush_hour", "1-5 第 2 天固定早高峰")
+	eq(g5.gap_mul, 0.75, "rush_hour gap_mul=0.75")
+	eq(float(g5.morning_event.get("cust", 0.0)), 1.35, "rush_hour 客流 1.35")
+	g5.free()
+
+
+func _check_old_save_compat(main_script: GDScript, balance: Dictionary, content: Dictionary) -> void:
+	# 旧档（M1：只解锁 1-1~1-3，当前 1-3）升级后能继续：进度、印章保留，
+	# 自动把当前关卡推进到新补的 1-4。
+	var path := "user://level_check_old_save.json"
+	var old := {
+		"save_version": 1,
+		"updated_at": "",
+		"current_chapter": "ch1",
+		"current_level_id": "1-3",
+		"unlocked_levels": ["1-1", "1-2", "1-3"],
+		"campaign_state": {
+			"last_end_cash": 5000,
+			"rep": 3.0,
+			"guest_relations": {"wang": {"status": "fulfilled", "fulfilled_count": 2, "broken_count": 0}},
+		},
+		"level_records": {
+			"1-1": {"cleared": true, "best_stamps": 3, "best_cash": 7800,
+				"pre_snapshot": {"cash": 4500, "rep": 2.5, "guest_relations": {}}},
+			"1-2": {"cleared": true, "best_stamps": 2, "best_cash": 5000,
+				"pre_snapshot": {"cash": 5500, "rep": 2.8, "guest_relations": {}}},
+			"1-3": {"cleared": true, "best_stamps": 3, "best_cash": 6100,
+				"pre_snapshot": {"cash": 4300, "rep": 3.0, "guest_relations": {}}},
+		},
+	}
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_string(JSON.stringify(old, "\t", false) + "\n")
+	f.close()
+	var g = _new_game(main_script, balance, content)
+	g.save_path = path
+	g.current_level_id = ""
+	g.unlocked_levels = []
+	g.level_records = {}
+	g.campaign = {}
+	g._init_save_and_campaign()
+	eq(g.current_level_id, "1-4", "旧档升级后当前关卡推进到 1-4")
+	ok(g.unlocked_levels.has("1-4"), "旧档升级后 1-4 已解锁")
+	eq(int(g.level_records["1-1"]["best_stamps"]), 3, "旧档印章保留")
+	eq(int(g.campaign["last_end_cash"]), 5000, "旧档余钱保留")
+	ok(g.start_level("1-4", {"sim": true}), "旧档可直接开始 1-4")
+	g.free()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 
 func _check_save_roundtrip() -> void:

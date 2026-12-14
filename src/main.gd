@@ -110,11 +110,14 @@ var floaters: Array = []
 var t := 0.0
 
 var morning_event: Dictionary = {}
+var gap_mul := 1.0                 # 事件客流间隔乘数（rush_hour 0.75 = 来得更急）
 var stockouts := 0
 var rent_cut := 0
 var zhou_paid := false
 var student_met := false
 var student_served_today := false
+var chen_met := false              # 1-6 口头街坊小陈：被好好接待过
+var chen_lost := false             # 1-6 口头街坊小陈：断货流失，之后不再来
 
 # ---- 蒸笼（v2.2 M-E） --------------------------------------------------------------------
 var steamer_cfg: Dictionary = {}
@@ -798,6 +801,32 @@ func _apply_state_args(args: PackedStringArray) -> void:
 			level_records = {}
 			var carry_lid: String = level_order[1] if level_order.size() > 1 else level_order[0]
 			start_level(carry_lid)
+		elif a == "--state=prep_day2":
+			# 证据：直接摆到某关第 2 天备货（不模拟第 1 天），用于早高峰/小陈面板。
+			if level_cfg.is_empty():
+				start_level(level_order[0])
+			day = 2
+			var pool2 := _event_pool(2)
+			pending_event_id = String(pool2[0]) if not pool2.is_empty() else "clear"
+			_prepare_day()
+			money = maxi(int(money), 8000)
+			stock_egg = 10
+			stock_meat = 10
+			_refresh_reserves()
+			_generate_forecast()
+			phase = Phase.PREP
+		elif a == "--state=chen_demo":
+			# 证据：1-6 第 2 天，小陈以口头街坊身份进队（不占正式承诺名额）。
+			if level_cfg.is_empty():
+				start_level("1-6")
+			day = 2
+			_prepare_day()
+			phase = Phase.PREP
+			money = 12000
+			stock_egg = 10
+			stock_meat = 10
+			_refresh_reserves()
+			_do_open_shop()
 		elif a == "--state=level_carry_select":
 			# 证据：选关预览显示上一关带来的继承备货。
 			campaign["last_end_cash"] = 6000
@@ -908,6 +937,8 @@ func _debug_level_end(outcome: String) -> void:
 	accepted = []
 	commit_log = []
 	level_bankrupt = false
+	chen_met = false
+	chen_lost = false
 	for d in range(days_total()):
 		var pool := _event_pool(d + 1)
 		level_day_events.append(String(pool[0]))
@@ -919,14 +950,21 @@ func _debug_level_end(outcome: String) -> void:
 		run_cost = 3800
 		level_day_stockouts = [4, 6, 3]
 		level_day_rep = [2.6, 2.5, 2.4]
+		level_daily_commit_done = 0
+		if level_id == "1-6":
+			chen_lost = true
 	else:
-		money = 9000
+		# 余钱要够交本关房租，并留出第 2 印的余额门槛。
+		money = maxi(9000, rent_total() + 4000)
 		rep = 3.5
 		run_sold = 40
 		run_income = 62000
 		run_cost = 25000
-		level_day_stockouts = [0, 1, 0]
+		level_day_stockouts = [0, 0, 1]
 		level_day_rep = [3.0, 3.2, 3.5]
+		level_daily_commit_done = 2
+		commitments_done = 2
+		commitments_broken = 0
 		if level_id == "1-2":
 			accepted = [{"id": "wang_keep_egg", "guest_id": "wang", "accepted_day": 2,
 				"days_done": 2, "days_broken": 0}]
@@ -937,6 +975,24 @@ func _debug_level_end(outcome: String) -> void:
 				{"id": "student_exam_discount", "guest_id": "student", "accepted_day": 2,
 					"days_done": 1, "days_broken": 0},
 			]
+		elif level_id in ["1-4", "1-5", "1-6"]:
+			accepted = [
+				{"id": "wang_keep_egg", "guest_id": "wang", "accepted_day": 2,
+					"days_done": 2, "days_broken": 0},
+				{"id": "zhou_wholesale", "guest_id": "zhou", "accepted_day": 2,
+					"days_done": 2, "days_broken": 0},
+			]
+			commit_log = [
+				{"day": 2, "kind": "accept", "guest": "王阿姨", "label": "答应，每天留 1 蛋"},
+				{"day": 2, "kind": "accept", "guest": "工地老周", "label": "答应，每天留 5 份"},
+				{"day": 3, "kind": "fulfill", "guest": "王阿姨", "text": "王阿姨的孙子吃上了你留的蛋肠。"},
+				{"day": 3, "kind": "fulfill", "guest": "工地老周", "text": "老周拿走了 5 份蛋肉肠。"},
+			]
+			if level_id == "1-5":
+				# 早高峰失客 1 人，仍 <= 3；毛利 370 够 165 门槛。
+				level_day_stockouts = [0, 1, 0]
+			if level_id == "1-6":
+				chen_met = true
 	_finish_level()
 
 
@@ -1148,6 +1204,11 @@ func _dump_state(path: String) -> bool:
 		"phase": _phase_name(),
 		"day": int(day),
 		"days_total": int(days_total()),
+		"event": {
+			"id": String(morning_event.get("id", "")),
+			"name": String(morning_event.get("name", "")),
+			"gap_mul": float(gap_mul),
+		},
 		"seed": int(run_seed),
 		"speed": float(sim_speed),
 		"money": int(money),
@@ -1190,6 +1251,17 @@ func _dump_state(path: String) -> bool:
 			"days_done": int(level_days_done),
 			"bankrupt": bool(level_bankrupt),
 			"result": level_result.duplicate(true) if level_result is Dictionary else {},
+			"menu": level_menu_items() if not levels.is_empty() else [],
+			"unlocked_items": _orderable_items() if not level_cfg.is_empty() else [],
+			"select_index": int(level_select_index),
+			"preview": level_preview(int(level_select_index)) if phase == Phase.LEVEL_SELECT else "",
+			"arrivals_kinds": arrivals.map(func(a): return String(a.get("kind", ""))),
+			"guests": {
+				"met": _met_guests(),
+				"lost": _lost_guests(),
+				"served": _int_dict(level_guest_served),
+			},
+			"summary": level_live_summary() if not level_cfg.is_empty() else {},
 		},
 		"stamps": {
 			"stamped": int(_total_stamps()),
@@ -1394,6 +1466,8 @@ func _reset_runtime_state() -> void:
 	t = 0.0
 	zhou_paid = false
 	student_met = false
+	chen_met = false
+	chen_lost = false
 	choice = {}
 	rent_cut = 0
 	daily_commitment_id = "volume"
@@ -1482,6 +1556,12 @@ func _init_save_and_campaign() -> void:
 		unlocked_levels = [level_order[0]]
 	if current_level_id == "" or not level_by_id.has(current_level_id):
 		current_level_id = _first_uncleared_or_last()
+	elif bool(level_records.get(current_level_id, {}).get("cleared", false)):
+		# 旧档可能停在「已通关的最后一关」（M1 时 1-3 后面还没有新关卡）。
+		# 新版本补了 1-4 ~ 1-6 后，直接把当前进度推进到下一关。
+		var nxt := _next_level_id(current_level_id)
+		if nxt != "":
+			current_level_id = nxt
 	if not unlocked_levels.has(current_level_id):
 		unlocked_levels.append(current_level_id)
 	if not campaign.has("last_end_cash"):
@@ -1495,13 +1575,19 @@ func _init_save_and_campaign() -> void:
 
 
 func _apply_demo_progress() -> void:
+	# 截图/调试进度：1-1 ~ 1-3 已通，1-4 当前可打，1-5/1-6 仍上锁。
 	unlocked_levels = ["1-1", "1-2", "1-3"]
-	current_level_id = "1-3" if level_by_id.has("1-3") else level_order[level_order.size() - 1]
+	if level_by_id.has("1-4"):
+		unlocked_levels.append("1-4")
+	current_level_id = "1-4" if level_by_id.has("1-4") else level_order[level_order.size() - 1]
 	campaign = {
-		"last_end_cash": 4200,
-		"rep": 3.1,
+		"last_end_cash": 6000,
+		"rep": 3.2,
+		"carry_stock_egg": 7,
+		"carry_stock_meat": 3,
 		"guest_relations": {
-			"wang": {"status": "fulfilled", "fulfilled_count": 1, "broken_count": 0},
+			"wang": {"status": "fulfilled", "fulfilled_count": 2, "broken_count": 0},
+			"student": {"status": "fulfilled", "fulfilled_count": 1, "broken_count": 0},
 		},
 	}
 	var recs := {
@@ -1509,6 +1595,8 @@ func _apply_demo_progress() -> void:
 			"pre_snapshot": {"cash": 4500, "rep": 2.5, "guest_relations": {}}},
 		"1-2": {"cleared": true, "best_stamps": 2, "best_cash": 5000,
 			"pre_snapshot": {"cash": 5500, "rep": 2.8, "guest_relations": {}}},
+		"1-3": {"cleared": true, "best_stamps": 3, "best_cash": 6100,
+			"pre_snapshot": {"cash": 4300, "rep": 3.0, "guest_relations": {}}},
 	}
 	level_records = {}
 	for lid in recs:
@@ -1618,8 +1706,12 @@ func level_preview(i: int) -> String:
 		stock_e = _carry_stock_from(campaign, "egg")
 		stock_m = _carry_stock_from(campaign, "meat")
 	var ratio := int(round(float(carryover_cfg.get("cash_ratio", 0.30)) * 100.0))
-	return "本关目标：%s\n开局资金 %s（含 %d%% 结转）· 继承备货 蛋%d 肉%d · 继承口碑 %.1f · 熟客 %d 位" % [
-		_goal_label_summary(cfg), _yuan(cash), ratio, stock_e, stock_m, r, _familiar_count()]
+	var tag := String(cfg.get("new_element_tag", ""))
+	var line2 := "开局资金 %s（含 %d%% 结转）" % [_yuan(cash), ratio]
+	if tag != "":
+		line2 = "新元素：%s · %s" % [tag, line2]
+	return "本关目标：%s\n%s\n继承备货 蛋%d 肉%d · 继承口碑 %.1f · 熟客 %d 位" % [
+		_goal_label_summary(cfg), line2, stock_e, stock_m, r, _familiar_count()]
 
 
 func _familiar_count() -> int:
@@ -1920,6 +2012,22 @@ func _broken_guests() -> Array:
 	return out
 
 
+## 口头街坊（小陈）是否被好好接待：1-6 第 3 印用。
+func _met_guests() -> Array:
+	var out: Array = []
+	if chen_met:
+		out.append("chen")
+	return out
+
+
+## 断货流失的口头街坊：本关之后不再出现，结算卡直接标出。
+func _lost_guests() -> Array:
+	var out: Array = []
+	if chen_lost:
+		out.append("chen")
+	return out
+
+
 func _event_days() -> Dictionary:
 	var out: Dictionary = {}
 	for i in range(level_day_events.size()):
@@ -1942,7 +2050,10 @@ func level_live_summary() -> Dictionary:
 		"daily_commit_done": level_daily_commit_done,
 		"guest_fulfilled": _fulfilled_guests(),
 		"guest_broken": _broken_guests(),
+		"guests_met": _met_guests(),
+		"guests_lost": _lost_guests(),
 		"event_days": _event_days(),
+		"bankrupt": level_bankrupt,
 	}
 
 
@@ -1958,6 +2069,9 @@ func _level_summary() -> Dictionary:
 	s["total_gross"] = int(run_income) - int(run_cost)
 	s["end_cash"] = int(money)
 	s["rent_paid"] = rent_paid or int(level_cfg.get("rent", 0)) <= 0
+	s["guests_met"] = _met_guests()
+	s["guests_lost"] = _lost_guests()
+	s["bankrupt"] = level_bankrupt
 	return s
 
 
@@ -2042,6 +2156,21 @@ func _finish_level() -> void:
 		"start_cash": int(level_start_cash),
 		"start_rep": float(level_start_rep),
 	}
+	# 章节终局（1-6）：把本关的房租/承诺/小陈结果折算成 5 结局，并附 3 条因果回读。
+	if next_id == "" and level_id == level_order[level_order.size() - 1]:
+		var end := _pick_ending()
+		var eid := String(end.get("id", "fold"))
+		var eidentity := String(end.get("identity", ""))
+		if eidentity == "":
+			eidentity = _identity_by_style()
+		level_result["chapter_final"] = true
+		level_result["chapter_ending"] = {
+			"id": eid,
+			"title": String(end.get("title", "结局")),
+			"para": String(end.get("para", "")).replace("{shop}", shop_name),
+			"identity": eidentity,
+			"readback": _build_readback(eid),
+		}
 	if cleared:
 		_on_level_cleared(level_result)
 	else:
@@ -2169,6 +2298,7 @@ func _prepare_day() -> void:
 		eid = String(pool[rng.randi_range(0, pool.size() - 1)])
 	morning_event = _event_info(eid)
 	morning_event["id"] = eid
+	gap_mul = maxf(0.05, float(morning_event.get("gap_mul", 1.0)))
 	weather = "rain" if eid == "rain" else "clear"
 	var day3 := _b("day3_cost", 1.1)
 	cost_mul = float(morning_event.get("cost", 1.0)) * (day3 if day == days_total() else 1.0)
@@ -2183,8 +2313,37 @@ func _prepare_day() -> void:
 		inherited_egg = 0
 		inherited_meat = 0
 	_refresh_reserves()
+	_note_verbal_guests()
 	_maybe_open_event_choice()
 	_sync_ui()
+
+## 口头街坊（小陈）不占正式承诺名额：只在账本上留一句提醒。
+func _note_verbal_guests() -> void:
+	for g in _active_guest_defs():
+		if not bool(g.get("verbal", false)):
+			continue
+		var gid := String(g.get("id", ""))
+		if gid == "chen" and chen_lost:
+			continue
+		if not _guest_appears(gid, day):
+			continue
+		var txt := String(g.get("verbal_text", ""))
+		if txt != "":
+			story_log.append("第%d天：%s%s" % [day, String(g.get("name", gid)), txt])
+
+## 备货页口头承诺提示（不占「最多答应 2 件」的名额）。
+func verbal_guest_line() -> String:
+	for g in _active_guest_defs():
+		if not bool(g.get("verbal", false)):
+			continue
+		var gid := String(g.get("id", ""))
+		if gid == "chen" and chen_lost:
+			continue
+		if not _guest_appears(gid, day):
+			continue
+		return "口头承诺：%s%s（不占名额 · 断货就流失）" % [
+			String(g.get("name", gid)), String(g.get("verbal_text", ""))]
+	return ""
 
 func _maybe_open_event_choice() -> void:
 	var opts: Array = morning_event.get("choice", []) if morning_event.get("choice", []) is Array else []
@@ -2544,6 +2703,11 @@ func _finish_customer(c: Dictionary) -> void:
 	var ck := String(c["kind"])
 	if ck != "generic" and ck != "extra":
 		level_guest_served[ck] = int(level_guest_served.get(ck, 0)) + 1
+	if ck == "chen" and not chen_met:
+		chen_met = true
+		chen_lost = false
+		var cdef := _guest_def("chen")
+		story_log.append("第%d天：%s" % [day, String(cdef.get("met_text", "小陈记住了你的摊子。"))])
 	if rng.randf() < _b("tip_chance", 0.08) + familiar_tip_today:
 		var tip := _b_fen("tip_amount", 2.0)
 		money += tip
@@ -2567,6 +2731,11 @@ func _leave_reason(c: Dictionary) -> String:
 
 func _leave_customer(c: Dictionary) -> void:
 	var reason := _leave_reason(c)
+	if String(c.get("kind", "")) == "chen" and not chen_lost:
+		chen_lost = true
+		chen_met = false
+		var cdef := _guest_def("chen")
+		story_log.append("第%d天：%s" % [day, String(cdef.get("lost_text", "小陈没等到，之后再没来。"))])
 	stockout_reasons[reason] = int(stockout_reasons.get(reason, 0)) + 1
 	stockouts += 1
 	rep = maxf(0.0, rep - _b("leave_rep", 0.4))
@@ -2619,6 +2788,9 @@ func _build_customers() -> void:
 		arrivals.append({"kind": "generic"})
 	for g in _active_guest_defs():
 		var gid := String(g.get("id", ""))
+		# 小陈断货即流失：一旦没等到，本关后面几天不再出现。
+		if gid == "chen" and chen_lost:
+			continue
 		if _guest_appears(gid, day):
 			_put_kind(arrivals, int(g.get("appear", {}).get("arrival_index", -1)), gid)
 	# 熟客回馈（跨关记忆）：本关首次光顾时多带 1 位街坊，当天小费概率略高。
@@ -2710,7 +2882,7 @@ func _service_update(delta: float) -> void:
 	spawn_t -= delta
 	if spawn_t <= 0.0 and not arrivals.is_empty() and queue.size() < 3:
 		_spawn_next()
-		spawn_t = _b("gap", 2.0)
+		spawn_t = _b("gap", 2.0) * gap_mul
 	if not choice.is_empty():
 		return
 	# 5) 耐心：每位客人各自倒计时，谁先耗尽谁先走
@@ -3268,7 +3440,8 @@ func _protection(rent: int) -> void:
 		_finish()
 	_sync_ui()
 
-func _finish() -> void:
+## 按当前 rent_paid / 承诺记录挑一个结局（旧单局与 1-6 章节终局共用）。
+func _pick_ending() -> Dictionary:
 	var best: Dictionary = {}
 	var best_p := -2147483647
 	for e in content.get("endings", []):
@@ -3280,6 +3453,11 @@ func _finish() -> void:
 			best = e
 	if best.is_empty():
 		best = {"id": "fold", "title": "收摊", "para": "你把「{shop}」的摊子收了。", "identity": "普通人"}
+	return best
+
+
+func _finish() -> void:
+	var best := _pick_ending()
 	ending = String(best.get("id", "fold"))
 	ending_title = String(best.get("title", "结局"))
 	ending_para = String(best.get("para", "")).replace("{shop}", shop_name)
@@ -3306,8 +3484,9 @@ func _identity_by_style() -> String:
 		return "生意人"
 	return "普通人"
 
-func _ending_conclusion() -> String:
-	match ending:
+func _ending_conclusion(conclusion_id: String = "") -> String:
+	var eid := ending if conclusion_id == "" else conclusion_id
+	match eid:
 		"kept_by_street":
 			return "房租没交上，是街坊替你说了话。"
 		"keep_promise":
@@ -3320,7 +3499,7 @@ func _ending_conclusion() -> String:
 			return "房租没交上，摊子收了。"
 
 ## 3 条因果链：第 X 天你做 A → 第 Y 天 B 发生 → 所以结局是 C。
-func _build_readback() -> Array:
+func _build_readback(conclusion_id: String = "") -> Array:
 	var out: Array = []
 	var first_accept: Dictionary = {}
 	var last_outcome: Dictionary = {}
@@ -3338,7 +3517,7 @@ func _build_readback() -> Array:
 		out.append("第%d天：%s" % [int(last_outcome.get("day", 0)), last_outcome.get("text", "")])
 	else:
 		out.append("第%d天：三天卖出 %d 份，毛利 %s。" % [day, run_sold, _signed(run_income - run_cost)])
-	out.append("所以：%s" % _ending_conclusion())
+	out.append("所以：%s" % _ending_conclusion(conclusion_id))
 	return out
 
 func _street_axis() -> String:

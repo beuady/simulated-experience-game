@@ -32,15 +32,27 @@ const M1_TYPES := [
 	"daily_commit_done_min",
 ]
 
+## M2 补齐的 5 种目标类型（1-4 ~ 1-6）。
+## guest_zero_breach_and_met = 街坊 0 违约 + 指定口头街坊（小陈）未流失。
+const M2_TYPES := [
+	"nostock_streak",
+	"total_gross",
+	"guest_fulfilled_min",
+	"event_survived",
+	"guest_zero_breach_and_met",
+]
+
 const GOAL_KEYS := ["primary_goals", "stamp2", "stamp3"]
 
 
 static func known_types() -> Array:
-	return M1_TYPES.duplicate()
+	var out: Array = M1_TYPES.duplicate()
+	out.append_array(M2_TYPES)
+	return out
 
 
 static func is_known(type: String) -> bool:
-	return M1_TYPES.has(type)
+	return M1_TYPES.has(type) or M2_TYPES.has(type)
 
 
 ## 校验一关的全部目标与印章规则；返回错误字符串数组，空数组表示合法。
@@ -67,12 +79,18 @@ static func validate_goal(goal: Dictionary, level_id: String = "?", where: Strin
 	var errors: Array = []
 	var t := String(goal.get("type", ""))
 	if not is_known(t):
-		errors.append("[level %s] %s 使用了未知目标类型「%s」（M1 支持：%s）" % [
-			level_id, where, t, ",".join(M1_TYPES)])
+		errors.append("[level %s] %s 使用了未知目标类型「%s」（支持：%s）" % [
+			level_id, where, t, ",".join(known_types())])
 	if not goal.has("target"):
 		errors.append("[level %s] %s（%s）缺少 target" % [level_id, where, t])
-	if t == "guest_specific_fulfilled" and String(goal.get("guest_id", "")) == "":
+	if t in ["guest_specific_fulfilled", "guest_zero_breach_and_met"] \
+			and String(goal.get("guest_id", "")) == "":
 		errors.append("[level %s] %s（%s）缺少 guest_id" % [level_id, where, t])
+	if t == "event_survived":
+		if String(goal.get("event_id", "")) == "":
+			errors.append("[level %s] %s（%s）缺少 event_id" % [level_id, where, t])
+		if not goal.has("max_stockouts"):
+			errors.append("[level %s] %s（%s）缺少 max_stockouts" % [level_id, where, t])
 	return errors
 
 
@@ -111,6 +129,33 @@ static func evaluate(goal: Dictionary, s: Dictionary) -> Dictionary:
 		"daily_commit_done_min":
 			value = float(s.get("daily_commit_done", 0))
 			done = value >= target
+		"nostock_streak":
+			value = float(s.get("nostock_streak_max", 0))
+			done = value >= target
+		"total_gross":
+			value = float(s.get("total_gross", 0))
+			done = value >= target
+		"guest_fulfilled_min":
+			value = float((s.get("guest_fulfilled", []) as Array).size())
+			done = value >= target
+		"event_survived":
+			var eid := String(goal.get("event_id", ""))
+			var max_out := int(goal.get("max_stockouts", 0))
+			var days: Dictionary = s.get("event_days", {}) if s.get("event_days", {}) is Dictionary else {}
+			if days.has(eid) and days[eid] is Dictionary:
+				var rec: Dictionary = days[eid]
+				value = float(rec.get("stockouts", 0))
+				done = int(rec.get("stockouts", 0)) <= max_out and not bool(s.get("bankrupt", false))
+			else:
+				value = 0.0
+				done = false
+		"guest_zero_breach_and_met":
+			var gid := String(goal.get("guest_id", ""))
+			var broken2: Array = s.get("guest_broken", [])
+			var fulf2: Array = s.get("guest_fulfilled", [])
+			var met: Array = s.get("guests_met", [])
+			value = float(fulf2.size())
+			done = broken2.is_empty() and met.has(gid) and fulf2.size() >= int(target)
 		_:
 			push_error("[level_goals] 未知目标类型：%s" % t)
 			return {"type": t, "done": false, "value": 0.0, "target": target,
@@ -161,6 +206,25 @@ static func format_progress(goal: Dictionary, s: Dictionary) -> String:
 			return "街坊 违约%d · 兑现 %d / %d" % [broken.size(), fulf.size(), int(r["target"])]
 		"daily_commit_done_min":
 			return "每日承诺 %d / %d 次" % [int(r["value"]), int(r["target"])]
+		"nostock_streak":
+			return "连续零断货 %d / %d 天" % [int(r["value"]), int(r["target"])]
+		"total_gross":
+			return "毛利 %s / %s" % [_yuan(int(r["value"])), _yuan(int(r["target"]))]
+		"guest_fulfilled_min":
+			return "街坊兑现 %d / %d 项" % [int(r["value"]), int(r["target"])]
+		"event_survived":
+			var eid := String(goal.get("event_id", ""))
+			var days: Dictionary = s.get("event_days", {}) if s.get("event_days", {}) is Dictionary else {}
+			if not days.has(eid):
+				return "早高峰 尚未到来"
+			return "高峰失客 %d / %d" % [int(r["value"]), int(goal.get("max_stockouts", 0))]
+		"guest_zero_breach_and_met":
+			var broken: Array = s.get("guest_broken", [])
+			var fulf: Array = s.get("guest_fulfilled", [])
+			var met: Array = s.get("guests_met", [])
+			var gid := String(goal.get("guest_id", ""))
+			return "街坊 违约%d · 兑现 %d/%d · 小陈%s" % [
+				broken.size(), fulf.size(), int(r["target"]), "在" if met.has(gid) else "流失"]
 		_:
 			return String(goal.get("label", ""))
 

@@ -422,6 +422,26 @@
       },
       "patience_mul": 1.0,
       "commitment_id": "zhou_wholesale"
+    },
+    {
+      "id": "chen",
+      "name": "夜班护士小陈",
+      "level_only": true,
+      "verbal": true,
+      "verbal_text": "下夜班前随口说：明早要是有一份蛋肉肠就好了。",
+      "met_text": "小陈记住了你的摊子，说以后下夜班还来。",
+      "lost_text": "小陈没等到那份蛋肉肠，之后再没来过。",
+      "appear": {
+        "days": [
+          2,
+          3
+        ],
+        "arrival_index": 3
+      },
+      "order": {
+        "mixed": 1
+      },
+      "patience_mul": 1.0
     }
   ],
   "guest_commitments": [
@@ -669,7 +689,10 @@
     "rep_max": 4.8,
     "keep_guest_relations": true,
     "carry_raw_stock": true,
-    "carry_stock_max": { "egg": 10, "meat": 10 },
+    "carry_stock_max": {
+      "egg": 10,
+      "meat": 10
+    },
     "reset_packed": true,
     "familiar_extra_customers": 1,
     "familiar_tip_bonus": 0.05
@@ -869,6 +892,255 @@
           "unlocks_next": [
             "1-4"
           ]
+        },
+        {
+          "id": "1-4",
+          "index": 4,
+          "title": "工地大单与双蛋肠",
+          "subtitle": "接住工地的单子，蒸出双蛋的厚度",
+          "is_tutorial": false,
+          "new_element_tag": "解锁双蛋肠",
+          "days": 3,
+          "start_money_base": 4200,
+          "start_money_min": 4000,
+          "start_money_max": 7500,
+          "rent": 8500,
+          "unlocked_items": [
+            "egg",
+            "meat",
+            "mixed",
+            "double_egg"
+          ],
+          "enabled_guests": [
+            "wang",
+            "student",
+            "zhou",
+            "li"
+          ],
+          "enable_daily_commitments": true,
+          "enable_forecast": true,
+          "event_pools": {
+            "1": [
+              "friends",
+              "exam",
+              "clear"
+            ],
+            "2": [
+              "cold",
+              "exam",
+              "friends"
+            ],
+            "3": [
+              "clear",
+              "cold",
+              "friends"
+            ]
+          },
+          "balance_overrides": {
+            "customers": 8
+          },
+          "primary_goals": [
+            {
+              "type": "nostock_streak",
+              "target": 2,
+              "label": "3 天内连续 2 天全天零断货"
+            },
+            {
+              "type": "rent_paid",
+              "target": 1,
+              "label": "第 3 天交上 ¥85 房租"
+            }
+          ],
+          "stamp_rules": {
+            "stamp2": {
+              "type": "min_end_cash",
+              "target": 2500,
+              "label": "交租后余钱 ≥ ¥25"
+            },
+            "stamp3": {
+              "type": "guest_zero_breach_and_min",
+              "target": 1,
+              "label": "街坊 0 违约且兑现 ≥ 1 项"
+            }
+          },
+          "unlocks_next": [
+            "1-5"
+          ]
+        },
+        {
+          "id": "1-5",
+          "index": 5,
+          "title": "早高峰与双肉肠",
+          "subtitle": "赶上班的人挤成一团，双肉肠顶上去",
+          "is_tutorial": false,
+          "new_element_tag": "早高峰 + 双肉肠",
+          "days": 3,
+          "start_money_base": 4400,
+          "start_money_min": 4200,
+          "start_money_max": 8000,
+          "rent": 9500,
+          "unlocked_items": [
+            "egg",
+            "meat",
+            "mixed",
+            "double_egg",
+            "double_meat"
+          ],
+          "enabled_guests": [
+            "wang",
+            "student",
+            "zhou",
+            "li"
+          ],
+          "enable_daily_commitments": true,
+          "enable_forecast": true,
+          "event_pools": {
+            "1": [
+              "friends",
+              "rival",
+              "exam",
+              "cold",
+              "clear"
+            ],
+            "2": [
+              "rush_hour"
+            ],
+            "3": [
+              "supply",
+              "inspection",
+              "rival",
+              "friends",
+              "cold",
+              "exam"
+            ]
+          },
+          "balance_overrides": {
+            "customers": 13
+          },
+          "primary_goals": [
+            {
+              "type": "event_survived",
+              "event_id": "rush_hour",
+              "max_stockouts": 3,
+              "target": 1,
+              "label": "扛过第 2 天早高峰（失客 ≤ 3）"
+            },
+            {
+              "type": "total_gross",
+              "target": 16500,
+              "label": "3 天累计毛利 ≥ ¥165"
+            },
+            {
+              "type": "rent_paid",
+              "target": 1,
+              "label": "第 3 天交上 ¥95 房租"
+            }
+          ],
+          "stamp_rules": {
+            "stamp2": {
+              "type": "min_end_cash",
+              "target": 3000,
+              "label": "交租后余钱 ≥ ¥30"
+            },
+            "stamp3": {
+              "type": "guest_zero_breach_and_min",
+              "target": 2,
+              "label": "街坊 0 违约且兑现 ≥ 2 项"
+            }
+          },
+          "unlocks_next": [
+            "1-6"
+          ]
+        },
+        {
+          "id": "1-6",
+          "index": 6,
+          "title": "老街月考",
+          "subtitle": "交上房租、守住承诺，让整条街记住你",
+          "is_tutorial": false,
+          "new_element_tag": "夜班护士小陈",
+          "days": 3,
+          "start_money_base": 4600,
+          "start_money_min": 4400,
+          "start_money_max": 8500,
+          "rent": 11500,
+          "unlocked_items": [
+            "egg",
+            "meat",
+            "mixed",
+            "double_egg",
+            "double_meat"
+          ],
+          "enabled_guests": [
+            "wang",
+            "student",
+            "zhou",
+            "li",
+            "chen"
+          ],
+          "enable_daily_commitments": true,
+          "enable_forecast": true,
+          "event_pools": {
+            "1": [
+              "friends",
+              "exam",
+              "cold",
+              "rival",
+              "clear"
+            ],
+            "2": [
+              "rain",
+              "cold",
+              "rush_hour",
+              "supply",
+              "friends",
+              "exam"
+            ],
+            "3": [
+              "rival",
+              "supply",
+              "inspection",
+              "friends",
+              "cold",
+              "exam",
+              "delivery_late",
+              "clear"
+            ]
+          },
+          "balance_overrides": {
+            "customers": 12
+          },
+          "primary_goals": [
+            {
+              "type": "rent_paid",
+              "target": 1,
+              "label": "第 3 天交上 ¥115 房租"
+            },
+            {
+              "type": "guest_fulfilled_min",
+              "target": 2,
+              "label": "街坊兑现 ≥ 2 项"
+            },
+            {
+              "type": "min_rep",
+              "target": 3.5,
+              "label": "第 3 天收摊口碑 ≥ 3.5"
+            }
+          ],
+          "stamp_rules": {
+            "stamp2": {
+              "type": "daily_commit_done_min",
+              "target": 2,
+              "label": "达成每日承诺 ≥ 2 次"
+            },
+            "stamp3": {
+              "type": "guest_zero_breach_and_met",
+              "guest_id": "chen",
+              "target": 1,
+              "label": "街坊 0 违约且小陈未流失"
+            }
+          },
+          "unlocks_next": []
         }
       ]
     }

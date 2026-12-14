@@ -1,10 +1,37 @@
 class_name GameUI
 extends CanvasLayer
+
 ## 账本 / 结算卡 / 选择框 / HUD / Toast — Control + Theme（规范 §2.2、§5）。
 ## 世界仍在 main.gd 的 _draw()；这里只读 main 的状态，不反写玩法。
 
 const W := 1280.0
 const H := 720.0
+
+## 老街地图：在节点之间画一条虚线石板路。纯装饰，不接收输入。
+class LevelMapPath extends Control:
+	var points: Array = []
+	var done_segments: Array = []
+
+	func set_map(pts: Array, done: Array) -> void:
+		points = pts
+		done_segments = done
+		queue_redraw()
+
+	func _draw() -> void:
+		if points.size() < 2:
+			return
+		for i in range(points.size() - 1):
+			var a: Vector2 = points[i]
+			var b: Vector2 = points[i + 1]
+			var col: Color = Palette.SEAL if (i < done_segments.size() and bool(done_segments[i])) else Palette.INK_30
+			draw_line(a, b, Color(0.165, 0.141, 0.11, 0.07), 12.0)
+			var dist := a.distance_to(b)
+			var n := maxi(2, int(dist / 16.0))
+			for k in range(n):
+				if k % 2 == 0:
+					draw_line(a.lerp(b, float(k) / float(n)), a.lerp(b, float(k + 1) / float(n)), col, 2.0)
+			draw_circle(a, 3.0, col)
+			draw_circle(b, 3.0, col)
 
 var main: Node
 var theme: Theme
@@ -115,10 +142,11 @@ var level_select: Control
 var level_select_card: PanelContainer
 var level_select_title: Label
 var level_select_sub: Label
-var level_scroll: ScrollContainer
-var level_rows_box: VBoxContainer
+var level_map: Control
+var level_map_path: LevelMapPath
 var level_rows: Array = []
 var level_preview_label: Label
+var level_verbal_label: Label
 var level_start_btn: Button
 var level_back_btn: Button
 
@@ -132,6 +160,7 @@ var level_end_goal_labels: Array = []
 var level_end_stamp_panels: Array = []
 var level_end_carry: Label
 var level_end_fail: Label
+var level_end_ending: Label
 var le_btn_next: Button
 var le_btn_retry: Button
 var le_btn_select: Button
@@ -404,6 +433,7 @@ func _build_ledger() -> void:
 	forecast_row.add_theme_constant_override("separation", 6)
 	forecast_row.add_child(_ui_icon("ui.forecast", 16))
 	forecast_label = _label("", &"Sub")
+	forecast_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	forecast_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	forecast_row.add_child(forecast_label)
 	prep_box.add_child(forecast_row)
@@ -439,6 +469,12 @@ func _build_ledger() -> void:
 	guest_limit = _label("最多答应 2 件", &"Micro")
 	guest_box.add_child(guest_limit)
 
+	# 口头街坊（小陈）：不占「最多答应 2 件」的名额，只留一句提醒。
+	level_verbal_label = _label("", &"Micro")
+	level_verbal_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	level_verbal_label.visible = false
+	prep_box.add_child(level_verbal_label)
+
 	# 今日承诺（三选一；M1 的 1-1~1-3 关闭时整块隐藏）
 	commit_box = VBoxContainer.new()
 	commit_box.add_theme_constant_override("separation", 3)
@@ -460,8 +496,10 @@ func _build_ledger() -> void:
 		commit_buttons.append({"id": cid, "button": b})
 	commit_box.add_child(crow)
 	commit_desc = _label("", &"Micro")
+	commit_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	commit_box.add_child(commit_desc)
 	commit_hint = _label("", &"Micro")
+	commit_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	commit_box.add_child(commit_hint)
 
 	# 品项价格行（5）+ 备货行（2），共 7 个字段，与 main._fields() 同序
@@ -917,55 +955,57 @@ func _build_level_select() -> void:
 	v.add_child(head)
 	v.add_child(HSeparator.new())
 
-	level_scroll = ScrollContainer.new()
-	level_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	level_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
-	level_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	level_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(level_scroll)
-	level_rows_box = VBoxContainer.new()
-	level_rows_box.add_theme_constant_override("separation", 6)
-	level_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	level_scroll.add_child(level_rows_box)
+	# 完整老街地图：6 个关卡节点沿一条蛇形石板路排布（上排 1→2→3，下排 6←5←4）。
+	level_map = Control.new()
+	level_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	level_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	level_map.custom_minimum_size = Vector2(0, 292)
+	v.add_child(level_map)
+	level_map_path = LevelMapPath.new()
+	level_map_path.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	level_map_path.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	level_map.add_child(level_map_path)
 
 	level_rows = []
 	for i in range(6):
 		var pnl := PanelContainer.new()
 		pnl.mouse_filter = Control.MOUSE_FILTER_STOP
 		pnl.add_theme_stylebox_override("panel", card_style)
-		pnl.custom_minimum_size.y = 54
 		var m := MarginContainer.new()
 		m.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		for side in ["left", "right"]:
 			m.add_theme_constant_override("margin_" + side, 12)
 		for side in ["top", "bottom"]:
-			m.add_theme_constant_override("margin_" + side, 6)
+			m.add_theme_constant_override("margin_" + side, 7)
 		pnl.add_child(m)
-		var row := HBoxContainer.new()
-		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
-		row.add_theme_constant_override("separation", 10)
-		m.add_child(row)
-		var nm := _label("", &"BodyStrong")
-		nm.custom_minimum_size.x = 168
-		var tag := _label("", &"Micro")
-		tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		tag.clip_text = true
-		var dots := _label("", &"Pixel")
-		dots.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		dots.custom_minimum_size.x = 76
+		var col := VBoxContainer.new()
+		col.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		col.add_theme_constant_override("separation", 1)
+		m.add_child(col)
+		var top := HBoxContainer.new()
+		top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		top.add_theme_constant_override("separation", 6)
+		var idl := _label("", &"Pixel")
 		var status := _label("", &"Micro")
 		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		status.custom_minimum_size.x = 64
-		row.add_child(nm)
-		row.add_child(tag)
-		row.add_child(dots)
-		row.add_child(status)
-		level_rows_box.add_child(pnl)
+		top.add_child(idl)
+		top.add_child(_spacer())
+		top.add_child(status)
+		var nm := _label("", &"BodyStrong")
+		nm.clip_text = true
+		var tag := _label("", &"Micro")
+		tag.clip_text = true
+		var dots := _label("", &"Pixel")
+		col.add_child(top)
+		col.add_child(nm)
+		col.add_child(tag)
+		col.add_child(dots)
+		level_map.add_child(pnl)
 		var idx := i
 		pnl.gui_input.connect(func(ev: InputEvent) -> void:
 			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
 				main.select_level(idx))
-		level_rows.append({"panel": pnl, "name": nm, "tag": tag, "dots": dots, "status": status})
+		level_rows.append({"panel": pnl, "id": idl, "name": nm, "tag": tag, "dots": dots, "status": status})
 
 	level_preview_label = _label("", &"Body")
 	level_preview_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -1071,6 +1111,11 @@ func _build_level_end() -> void:
 	level_end_carry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	level_end_carry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(level_end_carry)
+	level_end_ending = _label("", &"Body")
+	level_end_ending.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	level_end_ending.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	level_end_ending.visible = false
+	v.add_child(level_end_ending)
 
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 10)
@@ -1090,15 +1135,42 @@ func _layout_level_select() -> void:
 	if level_select_card == null:
 		return
 	var vp := get_viewport().get_visible_rect().size
-	var w := minf(880.0, maxf(320.0, vp.x - 48.0))
-	var h := minf(640.0, maxf(260.0, vp.y - 48.0))
+	var w := minf(920.0, maxf(320.0, vp.x - 48.0))
+	var h := minf(660.0, maxf(260.0, vp.y - 48.0))
 	level_select_card.custom_minimum_size = Vector2(w, h)
 	level_select_card.offset_left = -w / 2.0
 	level_select_card.offset_right = w / 2.0
 	level_select_card.offset_top = -h / 2.0
 	level_select_card.offset_bottom = h / 2.0
-	for row in level_rows:
-		row["panel"].custom_minimum_size.y = 44.0 if compact else 56.0
+	# 三列两行，蛇形路线：1→2→3 后下折，4→5→6 向左走。
+	var inner_w := maxf(300.0, w - 56.0)
+	var gap := 32.0
+	var node_w := floorf((inner_w - 2.0 * gap) / 3.0)
+	# 节点里是「编号 / 关名 / 新元素 / 印章」四行，按字体行高留足高度，
+	# 否则 PanelContainer 会被内容撑出地图区，压到下面的预览文字。
+	var node_h := 128.0 if compact else 140.0
+	var row_gap := 48.0 if compact else 56.0
+	var positions := [
+		Vector2(0.0, 0.0),
+		Vector2(node_w + gap, 0.0),
+		Vector2(2.0 * (node_w + gap), 0.0),
+		Vector2(2.0 * (node_w + gap), node_h + row_gap),
+		Vector2(node_w + gap, node_h + row_gap),
+		Vector2(0.0, node_h + row_gap),
+	]
+	var map_h := node_h * 2.0 + row_gap
+	for i in range(level_rows.size()):
+		var row: Dictionary = level_rows[i]
+		var pnl: PanelContainer = row["panel"]
+		pnl.position = positions[i] if i < positions.size() else Vector2.ZERO
+		pnl.size = Vector2(node_w, node_h)
+		pnl.custom_minimum_size = Vector2(node_w, node_h)
+	level_map.custom_minimum_size = Vector2(inner_w, map_h)
+	var pts: Array = []
+	for i in range(level_rows.size()):
+		var pos: Vector2 = positions[i] if i < positions.size() else Vector2.ZERO
+		pts.append(pos + Vector2(node_w / 2.0, node_h / 2.0))
+	level_map_path.points = pts
 	level_start_btn.custom_minimum_size = Vector2(160 if compact else 200, 44 if compact else 48)
 	var floor := _font_floor()
 	for l in [level_select_title, level_select_sub, level_preview_label]:
@@ -1106,6 +1178,15 @@ func _layout_level_select() -> void:
 			l.add_theme_font_size_override("font_size", maxi(floor, 14 if l == level_preview_label else 18))
 		else:
 			l.remove_theme_font_size_override("font_size")
+	# 紧凑窗口统一压到字号下限（约 9px 物理字），四行才能塞进节点高度。
+	var node_fs := maxi(floor, 14)
+	for row in level_rows:
+		for k in ["id", "name", "tag", "dots", "status"]:
+			var l: Label = row[k]
+			if compact:
+				l.add_theme_font_size_override("font_size", node_fs)
+			else:
+				l.remove_theme_font_size_override("font_size")
 
 
 func _layout_level_end() -> void:
@@ -1122,7 +1203,7 @@ func _layout_level_end() -> void:
 	for b in [le_btn_select, le_btn_retry, le_btn_next]:
 		b.custom_minimum_size = Vector2(120 if compact else 150, 42 if compact else 46)
 	var floor := _font_floor()
-	for l in [level_end_title, level_end_sub, level_end_carry, level_end_fail]:
+	for l in [level_end_title, level_end_sub, level_end_carry, level_end_fail, level_end_ending]:
 		if compact:
 			l.add_theme_font_size_override("font_size", maxi(floor, 14 if (l == level_end_carry or l == level_end_fail) else 18))
 		else:
@@ -1137,9 +1218,10 @@ func _stamp_dots(n: int) -> String:
 
 
 func _refresh_level_select() -> void:
-	level_select_title.text = "第一章 · %s" % String(main.chapter_title)
-	level_select_sub.text = "已获印章 %d / %d" % [
-		int(main._total_stamps()), int(main.level_order.size()) * 3]
+	level_select_title.text = "老街账本 · 第一章 · %s" % String(main.chapter_title)
+	level_select_sub.text = "已获印章 %d / %d · 已通 %d / %d 关" % [
+		int(main._total_stamps()), int(main.level_order.size()) * 3,
+		int(main._cleared_count()), int(main.level_order.size())]
 	var items: Array = main.level_menu_items()
 	var selected := int(main.level_select_index)
 	for i in range(level_rows.size()):
@@ -1150,8 +1232,9 @@ func _refresh_level_select() -> void:
 		var it: Dictionary = items[i]
 		row["panel"].visible = true
 		var real := bool(it["real"])
-		row["name"].text = "%s %s" % [it["id"], it["title"]]
-		row["tag"].text = String(it["tag"]) if real else "M2 开放"
+		row["id"].text = String(it["id"])
+		row["name"].text = String(it["title"])
+		row["tag"].text = String(it["tag"]) if real else "敬请期待"
 		row["dots"].text = _stamp_dots(int(it["stamps"])) if real else "— — —"
 		var st := ""
 		if not real or bool(it["locked"]):
@@ -1170,12 +1253,24 @@ func _refresh_level_select() -> void:
 			style = level_locked_style
 		row["panel"].add_theme_stylebox_override("panel", style)
 		var locked := not real or bool(it["locked"])
-		var col: Color = Palette.INK_FAINT if locked else (Palette.SEAL_TEXT if i == selected else Palette.INK)
-		row["name"].add_theme_color_override("font_color", col)
+		var dim := Palette.INK_FAINT if locked else Palette.INK
+		row["id"].add_theme_color_override("font_color",
+			Palette.INK_FAINT if locked else Palette.SEAL_TEXT)
+		row["name"].add_theme_color_override("font_color",
+			Palette.SEAL_TEXT if i == selected and not locked else dim)
+		row["tag"].add_theme_color_override("font_color", Palette.INK_FAINT if locked else Palette.INK_SOFT)
 		row["dots"].add_theme_color_override("font_color",
-			Palette.SEAL if int(it["stamps"]) > 0 else (Palette.INK_FAINT if locked else Palette.INK_SOFT))
+			Palette.INK_FAINT if locked else (Palette.SEAL if int(it["stamps"]) > 0 else Palette.INK_SOFT))
 		row["status"].add_theme_color_override("font_color",
 			Palette.SEAL_TEXT if bool(it["is_current"]) else (Palette.INK_FAINT if locked else Palette.INK_SOFT))
+	# 走过且下一关已解锁的路段用朱红线，没走过的保持墨色虚线。
+	var done: Array = []
+	for i in range(mini(items.size(), level_rows.size()) - 1):
+		var a: Dictionary = items[i]
+		var b: Dictionary = items[i + 1]
+		done.append(bool(a.get("cleared", false)) and bool(b.get("real", false))
+			and not bool(b.get("locked", true)))
+	level_map_path.set_map(level_map_path.points, done)
 	level_preview_label.text = main.level_preview(selected)
 	var ok := selected >= 0 and selected < items.size() and bool(items[selected]["real"]) and not bool(items[selected]["locked"])
 	level_start_btn.disabled = not ok
@@ -1222,6 +1317,9 @@ func _refresh_level_end() -> void:
 			level_end_carry.text = "余钱 %s → 下关结转 %d%% %s · 下关开局 %s ｜ 继承口碑 %.1f · 熟客 %d 位" % [
 				main._yuan(end_cash), ratio, main._yuan(maxi(0, carry_in)), main._yuan(next_start),
 				float(r.get("rep", 0.0)), int(r.get("familiar_count", 0))]
+		elif bool(r.get("chapter_final", false)):
+			level_end_carry.text = "余钱 %s ｜ 继承口碑 %.1f · 第一章「老街这一月」完结。" % [
+				main._yuan(end_cash), float(r.get("rep", 0.0))]
 		else:
 			level_end_carry.text = "余钱 %s ｜ 继承口碑 %.1f · 后续关卡 M2 开放。" % [
 				main._yuan(end_cash), float(r.get("rep", 0.0))]
@@ -1231,6 +1329,17 @@ func _refresh_level_end() -> void:
 		level_end_fail.text = "未达成：" + ("；".join(reasons) if not reasons.is_empty() else "主目标")
 		level_end_carry.text = "关前快照：%s / 口碑 %.1f。重打本关从这里重来，已通关记录与印章保留。" % [
 			main._yuan(int(r.get("start_cash", 0))), float(r.get("start_rep", 0.0))]
+	# 1-6 章节终局：无论通关还是失败，都回读 5 结局之一 + 3 条因果。
+	var ce = r.get("chapter_ending", {})
+	var show_ce: bool = ce is Dictionary and not (ce as Dictionary).is_empty()
+	level_end_ending.visible = show_ce
+	if show_ce:
+		var lines: Array = ["章节结局 · %s（%s）" % [ce.get("title", ""), ce.get("identity", "")]]
+		lines.append(String(ce.get("para", "")))
+		for line in ce.get("readback", []):
+			lines.append(String(line))
+		level_end_ending.text = "\n".join(lines)
+		level_end_ending.add_theme_color_override("font_color", Palette.SEAL_TEXT)
 	le_btn_next.visible = cleared and next_id != ""
 	le_btn_next.text = "进入下一关"
 	le_btn_retry.visible = true
@@ -1468,6 +1577,11 @@ func _refresh_prep() -> void:
 			var col: Color = Palette.GOOD if (st == "accepted" or st == "done") else (Palette.BAD if st == "broken" else Palette.INK_FAINT)
 			entry["state"].add_theme_color_override("font_color", col)
 		guest_limit.visible = not can_more
+	var vline: String = main.verbal_guest_line()
+	level_verbal_label.visible = vline != ""
+	if vline != "":
+		level_verbal_label.text = vline
+		level_verbal_label.add_theme_color_override("font_color", Palette.SEAL_TEXT)
 	var rline: String = main.reserve_line()
 	reserve_label.visible = rline != ""
 	reserve_label.text = rline

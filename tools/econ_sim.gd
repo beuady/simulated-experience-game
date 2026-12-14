@@ -80,6 +80,31 @@ const LEVEL_STRATEGIES := [
 		"name": "好打法",
 		"prices": {"egg": 5.0, "meat": 5.0, "mixed": 6.0, "double_egg": 7.0, "double_meat": 8.0},
 		"stock": {"egg": 20, "meat": 18},
+		# 1-4 起多开双蛋/双肉：单一原料消耗翻倍，蛋肉配比要跟着品项集调整。
+		"stock_by_level": {
+			"1-4": {"egg": 16, "meat": 14},
+			"1-5": {"egg": 20, "meat": 20},
+			"1-6": {"egg": 20, "meat": 20},
+		},
+		# 后三关按天备货：第 1 天客流低少备，早高峰日与终局日多备。
+		"stock_by_day": {
+			"1-4": [{"egg": 14, "meat": 12}, {"egg": 18, "meat": 16}, {"egg": 18, "meat": 16}],
+			"1-5": [{"egg": 20, "meat": 16}, {"egg": 30, "meat": 24}, {"egg": 26, "meat": 20}],
+			"1-6": [{"egg": 28, "meat": 20}, {"egg": 28, "meat": 20}, {"egg": 28, "meat": 20}],
+		},
+		# 后三关目标不再是「多卖」，把单价抬一点压低客流，给 5s 双料留出蒸制余量。
+		"prices_by_level": {
+			"1-4": {"egg": 6.0, "meat": 6.0, "mixed": 7.0, "double_egg": 8.0, "double_meat": 9.0},
+			"1-5": {"egg": 5.5, "meat": 5.5, "mixed": 6.5, "double_egg": 7.5, "double_meat": 8.5},
+			"1-6": {"egg": 5.0, "meat": 5.0, "mixed": 6.0, "double_egg": 7.0, "double_meat": 8.0},
+		},
+		# 1-6 主目标要求「街坊兑现 ≥ 2 项」，好打法必须接满两条；1-5 第 3 印也要 2 项。
+		"accept_by_level": {
+			"1-4": ["wang"],
+			"1-5": ["wang", "zhou"],
+			"1-6": ["wang", "zhou"],
+		},
+		"event_choice": 1,
 		"commit": ["margin", "margin", "margin"],
 		"accept": ["wang"],
 	},
@@ -87,6 +112,11 @@ const LEVEL_STRATEGIES := [
 		"name": "中间",
 		"prices": {"egg": 6.0, "meat": 6.0, "mixed": 7.0, "double_egg": 8.0, "double_meat": 9.0},
 		"stock": {"egg": 16, "meat": 14},
+		"stock_by_level": {
+			"1-4": {"egg": 20, "meat": 16},
+			"1-5": {"egg": 20, "meat": 18},
+			"1-6": {"egg": 20, "meat": 18},
+		},
 		"commit": ["volume", "volume", "volume"],
 		"accept": ["wang"],
 	},
@@ -453,15 +483,33 @@ func _new_game(seed_value: int, bal: Dictionary) -> Node:
 
 func _apply(g, s: Dictionary, day_idx: int) -> void:
 	if not g.choice.is_empty():
-		g._choose(0)  # 事件二选一：取第一项（等货 / 少备）
+		# 事件二选一：好打法选「加急」（多花 ¥3 保住备货），其余选第一项。
+		var opts: Array = g.choice.get("options", [])
+		var pick := clampi(int(s.get("event_choice", 0)), 0, maxi(0, opts.size() - 1))
+		g._choose(pick)
 	if day_idx == 1:
-		for cid in s.get("accept", []):
+		var accept_list: Array = s.get("accept", [])
+		var accept_by_level = s.get("accept_by_level", {})
+		if accept_by_level is Dictionary and accept_by_level.has(g.level_id):
+			accept_list = accept_by_level[g.level_id]
+		for cid in accept_list:
 			g.accept_commitment(String(cid))
 	var prices: Dictionary = s.get("prices", {})
+	var prices_by_level = s.get("prices_by_level", {})
+	if prices_by_level is Dictionary and prices_by_level.has(g.level_id):
+		prices = prices_by_level[g.level_id]
 	for id in g.item_ids:
 		if prices.has(id):
 			g.prices[id] = int(round(float(prices[id]) * 100.0))
 	var stock: Dictionary = s.get("stock", {})
+	var by_level = s.get("stock_by_level", {})
+	if by_level is Dictionary and by_level.has(g.level_id):
+		stock = by_level[g.level_id]
+	var by_day = s.get("stock_by_day", {})
+	if by_day is Dictionary and by_day.has(g.level_id):
+		var day_list: Array = by_day[g.level_id]
+		if day_idx < day_list.size():
+			stock = day_list[day_idx]
 	# 第 1 天继承来的生料是免费的额外库存，策略给的 stock 是「在此基础上再备多少」。
 	var add_e := int(g.inherited_egg) if day_idx == 0 else 0
 	var add_m := int(g.inherited_meat) if day_idx == 0 else 0
@@ -609,19 +657,37 @@ func _run_level_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: fl
 					elif act_t <= 0.0:
 						_ai_step(g, ai)
 						act_t = gap
+					var prev_out := int(g.stockouts)
+					var q_before: Array = []
+					if verbose:
+						for cq in g.queue:
+							q_before.append("%s:%s" % [String(cq.get("kind", "")), str(cq.get("order", {}))])
 					g._service_update(0.1)
+					if verbose and int(g.stockouts) > prev_out:
+						var sl_before: Array = []
+						for sl in g.steamer_slots:
+							sl_before.append("%s/%s" % [String(sl.get("state", "")), String(sl.get("item_id", ""))])
+						print("[seed %d] %s day %d LEAVE q=%s packed=%s slots=%s stock=%d/%d reasons=%s" % [
+							r, lid, int(g.day), str(q_before), str(g.packed), str(sl_before),
+							int(g.stock_egg), int(g.stock_meat), str(g.stockout_reasons)])
 					guard += 1
 				if int(g.phase) == g.Phase.SERVICE:
 					blocked = true
 					break
+				if verbose:
+					print("[seed %d] %s day %d stockouts=%d reasons=%s stock=%d/%d sold=%d packed=%d money=%d" % [
+						r, lid, int(g.day), int(g.stockouts), str(g.stockout_reasons),
+						int(g.stock_egg), int(g.stock_meat), int(g.sold), g._packed_total(), int(g.money)])
 				g._after_settle()
 				if int(g.phase) == g.Phase.LEVEL_END:
 					break
 			var res: Dictionary = g.level_result
 			if verbose:
-				print("[seed %d] %s cleared=%s stamps=%d cash=%d rep=%.2f stockouts=%s fail=%s" % [
+				print("[seed %d] %s cleared=%s stamps=%d cash=%d rep=%.2f gross=%d sold=%d stockouts=%s fail=%s" % [
 					r, lid, str(res.get("cleared", false)), int(res.get("stamps", 0)),
-					int(g.money), g.rep, str(g.level_day_stockouts), str(res.get("fail_reasons", []))])
+					int(g.money), g.rep, int(res.get("summary", {}).get("total_gross", 0)),
+					int(res.get("summary", {}).get("total_sold", 0)),
+					str(g.level_day_stockouts), str(res.get("fail_reasons", []))])
 			if bool(res.get("cleared", false)) and not blocked:
 				var st := int(res.get("stamps", 0))
 				per[lid]["cleared"] += 1
