@@ -43,6 +43,7 @@ var commit_buttons: Array = []
 var commit_desc: Label
 var commit_hint: Label
 var forecast_label: Label
+var carry_stock_label: Label
 var guest_box: VBoxContainer
 var guest_rows: Array = []
 var guest_limit: Label
@@ -392,6 +393,11 @@ func _build_ledger() -> void:
 	prep_footer = VBoxContainer.new()
 	prep_footer.add_theme_constant_override("separation", 3)
 	ledger_vbox.add_child(prep_footer)
+
+	# 继承备货（上一关结转到本关第 1 天的生料；打包成品不继承）
+	carry_stock_label = _label("", &"Sub")
+	carry_stock_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	prep_box.add_child(carry_stock_label)
 
 	# 明日预报（第 2、3 天）
 	var forecast_row := HBoxContainer.new()
@@ -1428,6 +1434,10 @@ func _refresh_prep() -> void:
 		_prep_day = int(main.day)
 		prep_scroll.scroll_vertical = 0
 	event_note.visible = not compact
+	var carried := int(main.inherited_egg) + int(main.inherited_meat)
+	carry_stock_label.visible = int(main.day) == 1 and carried > 0
+	if carry_stock_label.visible:
+		carry_stock_label.text = "继承备货 蛋%d 肉%d（打包成品已清零）" % [int(main.inherited_egg), int(main.inherited_meat)]
 	forecast_label.visible = String(main.forecast_text) != ""
 	forecast_label.text = "预报：%s" % main.forecast_text
 	var show_guests: bool = int(main.day) == 2 and not main.guest_commitment_defs.is_empty()
@@ -1499,8 +1509,12 @@ func _refresh_prep() -> void:
 			row["label"].text = ("蛋备" if ing == "egg" else "肉备") if compact else (("蛋" if ing == "egg" else "肉") + "备货")
 			var unit: int = main._unit_cost(ing)
 			var n: int = int(main.stock_egg) if ing == "egg" else int(main.stock_meat)
+			var free_n: int = int(main.inherited_egg) if ing == "egg" else int(main.inherited_meat)
 			row["cost"].text = "×%s" % main._yuan(unit)
-			row["value"].text = "%d 份 · %s" % [n, main._yuan(n * unit)]
+			if int(main.day) == 1 and free_n > 0:
+				row["value"].text = "%d 份 · %s（含继承 %d）" % [n, main._yuan(maxi(0, n - free_n) * unit), free_n]
+			else:
+				row["value"].text = "%d 份 · %s" % [n, main._yuan(n * unit)]
 		row["cost"].visible = not compact
 		if row["icon"] != null:
 			row["icon"].visible = not compact

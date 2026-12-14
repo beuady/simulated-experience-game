@@ -226,7 +226,9 @@ chapters   # 线性章节与关卡配置（M1 只有第一章 1-1~1-3）
 | `cash_ratio` | float | 0.30 | 下关结转：`clamp(base + floor(prev_cash * ratio), min, max)` |
 | `rep_min` / `rep_max` | float | 1.8 / 4.8 | 口碑继承的钳制区间 |
 | `keep_guest_relations` | bool | true | 街坊关系是否跨关保留 |
-| `reset_stock` | bool | true | 生料与打包区是否在关末清零 |
+| `carry_raw_stock` | bool | true | 生料（蛋/肉）是否跨关继承到下一关第 1 天 |
+| `carry_stock_max` | object | `{egg:10, meat:10}` | 生料继承单独封顶，同时不超过全局 `max_stock` |
+| `reset_packed` | bool | true | 打包区成品是否在关末按 waste 结算后清零 |
 | `familiar_extra_customers` | int | 1 | 已兑现街坊在本关首次光顾时追加的随行熟客 |
 | `familiar_tip_bonus` | float | 0.05 | 该熟客当天的小费概率加成 |
 

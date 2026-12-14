@@ -668,7 +668,9 @@
     "rep_min": 1.8,
     "rep_max": 4.8,
     "keep_guest_relations": true,
-    "reset_stock": true,
+    "carry_raw_stock": true,
+    "carry_stock_max": { "egg": 10, "meat": 10 },
+    "reset_packed": true,
     "familiar_extra_customers": 1,
     "familiar_tip_bonus": 0.05
   },

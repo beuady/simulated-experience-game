@@ -462,8 +462,11 @@ func _apply(g, s: Dictionary, day_idx: int) -> void:
 		if prices.has(id):
 			g.prices[id] = int(round(float(prices[id]) * 100.0))
 	var stock: Dictionary = s.get("stock", {})
-	g.stock_egg = mini(int(stock.get("egg", 0)), int(g.stock_cap.get("egg", 9999)))
-	g.stock_meat = mini(int(stock.get("meat", 0)), int(g.stock_cap.get("meat", 9999)))
+	# 第 1 天继承来的生料是免费的额外库存，策略给的 stock 是「在此基础上再备多少」。
+	var add_e := int(g.inherited_egg) if day_idx == 0 else 0
+	var add_m := int(g.inherited_meat) if day_idx == 0 else 0
+	g.stock_egg = mini(int(stock.get("egg", 0)) + add_e, int(g.stock_cap.get("egg", 9999)))
+	g.stock_meat = mini(int(stock.get("meat", 0)) + add_m, int(g.stock_cap.get("meat", 9999)))
 	var commits: Array = s.get("commit", [])
 	g.daily_commitment_id = String(commits[day_idx]) if day_idx < commits.size() else "volume"
 	var cap: int = int(g.money) - int(g._daily_cost())

@@ -22,6 +22,7 @@ func _initialize() -> void:
 	_check_goals()
 	_check_stamps()
 	_check_carryover()
+	_check_stock_carryover(g)
 	_check_level_config(g)
 	_check_item_isolation(g)
 	_check_snapshot_and_retry(g)
@@ -153,6 +154,67 @@ func _check_carryover() -> void:
 	eq(LevelGoals.carryover_cash(lv13, 1, cfg), 4000, "floor(1*0.3)=0")
 
 
+func _check_stock_carryover(g: Node) -> void:
+	# 配置：生料继承单独封顶 10 蛋 / 10 肉。
+	var caps = g.carryover_cfg.get("carry_stock_max", {})
+	eq(int((caps as Dictionary).get("egg", 0)), 10, "继承封顶 蛋 10")
+	eq(int((caps as Dictionary).get("meat", 0)), 10, "继承封顶 肉 10")
+	eq(bool(g.carryover_cfg.get("carry_raw_stock", false)), true, "开启生料跨关继承")
+	eq(bool(g.carryover_cfg.get("reset_packed", false)), true, "打包区关末清零")
+
+	g.campaign = {"last_end_cash": 9000, "rep": 2.5, "guest_relations": {}}
+	g.level_records = {}
+	g.current_level_id = "1-1"
+	g.unlocked_levels = ["1-1"]
+	ok(g.start_level("1-1"), "1-1 可开始（生料继承用例）")
+	eq(g.inherited_egg, 0, "首关没有继承生料（用默认起始备货）")
+	eq(g.stock_egg, 8, "首关默认 8 蛋")
+
+	# 末日夜收摊：剩 14 蛋 / 3 肉，打包区还有 2 份蛋肠未售。
+	g.money = 9000
+	g.run_sold = 40
+	g.run_income = 60000
+	g.run_cost = 25000
+	g.level_day_stockouts = [0, 0, 0]
+	g.stock_egg = 14
+	g.stock_meat = 3
+	g.packed = {"egg": 2}
+	g.accepted = []
+	g._finish_level()
+	ok(bool(g.level_result["cleared"]), "1-1 通关（生料继承用例）")
+	eq(int(g.level_result["next_stock_egg"]), 10, "生料继承封顶 10 蛋（剩 14）")
+	eq(int(g.level_result["next_stock_meat"]), 3, "肉生料继承 3")
+	eq(int(g.campaign["carry_stock_egg"]), 10, "campaign 写入继承蛋")
+	eq(int(g.campaign["carry_stock_meat"]), 3, "campaign 写入继承肉")
+	eq(int(g.waste_units), 2, "关末打包区未售结算为 waste")
+	ok(g.packed.is_empty(), "打包区关末清零")
+	eq(g.current_level_id, "1-2", "通关推进到 1-2")
+
+	# 下一关开局：继承生料直接可用、不重复扣款、写进 pre_snapshot。
+	ok(g.start_level("1-2"), "1-2 可开始（继承生料）")
+	eq(g.inherited_egg, 10, "1-2 继承蛋 10")
+	eq(g.inherited_meat, 3, "1-2 继承肉 3")
+	eq(g.stock_egg, 10, "1-2 开局库存 10 蛋")
+	eq(g.stock_meat, 3, "1-2 开局库存 3 肉")
+	eq(g._prep_cost(), 0, "纯继承库存不重复扣款")
+	var snap: Dictionary = g.level_records["1-2"]["pre_snapshot"]
+	eq(bool(snap.get("stock_from_carry", false)), true, "pre_snapshot 标记继承")
+	eq(int(snap["stock_egg"]), 10, "pre_snapshot 含继承蛋")
+	eq(int(snap["stock_meat"]), 3, "pre_snapshot 含继承肉")
+	# 在继承基础上加买 2 蛋：只为多出的 2 份付钱。
+	g.stock_egg = 12
+	eq(g._prep_cost(), 2 * int(g._unit_cost("egg")), "超出继承部分才扣款")
+
+	# 失败重打：恢复到关前快照里的生料。
+	g.money = 100
+	g.rep = 1.0
+	g.level_bankrupt = true
+	g._finish_level()
+	ok(g.start_level("1-2"), "1-2 重打")
+	eq(g.inherited_egg, 10, "重打恢复关前继承蛋")
+	eq(g.stock_egg, 10, "重打恢复关前生料库存")
+
+
 func _check_level_config(g: Node) -> void:
 	eq(g.level_order, ["1-1", "1-2", "1-3"], "章节关卡顺序")
 	for lid in ["1-1", "1-2", "1-3"]:
@@ -258,11 +320,15 @@ func _check_save_roundtrip() -> void:
 	state["unlocked_levels"] = ["1-1", "1-2"]
 	state["campaign_state"] = {
 		"last_end_cash": 4567, "rep": 3.2,
+		"carry_stock_egg": 10, "carry_stock_meat": 3,
 		"guest_relations": {"wang": {"status": "fulfilled", "fulfilled_count": 2, "broken_count": 0}},
 	}
 	state["level_records"] = {
 		"1-1": {"cleared": true, "best_stamps": 3, "best_cash": 7800,
 			"pre_snapshot": {"cash": 4500, "rep": 2.5, "guest_relations": {}}},
+		"1-2": {"cleared": false, "best_stamps": 0, "best_cash": 0,
+			"pre_snapshot": {"cash": 5300, "rep": 2.9, "stock_from_carry": true,
+				"stock_egg": 10, "stock_meat": 3, "guest_relations": {}}},
 	}
 	eq(sm.save_state(path, state), OK, "存档写入")
 	var back: Dictionary = sm.load_state(path, 2.5)
@@ -270,6 +336,10 @@ func _check_save_roundtrip() -> void:
 	eq(back["unlocked_levels"], ["1-1", "1-2"], "存档解锁关卡往返")
 	eq(int(back["level_records"]["1-1"]["best_stamps"]), 3, "存档印章往返")
 	eq(int(back["level_records"]["1-1"]["pre_snapshot"]["cash"]), 4500, "存档快照往返")
+	eq(int(back["campaign_state"]["carry_stock_egg"]), 10, "存档继承蛋往返")
+	eq(int(back["campaign_state"]["carry_stock_meat"]), 3, "存档继承肉往返")
+	eq(int(back["level_records"]["1-2"]["pre_snapshot"]["stock_egg"]), 10, "存档快照继承蛋往返")
+	eq(bool(back["level_records"]["1-2"]["pre_snapshot"]["stock_from_carry"]), true, "存档快照继承标记往返")
 	sm.clear_state(path)
 
 

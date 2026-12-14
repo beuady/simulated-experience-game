@@ -16,6 +16,7 @@ extends Node2D
 ##   --save=<path>     覆盖存档路径（默认 user://zaodian_save.json）
 ##   --demo-progress   截图/调试：伪造 1-1、1-2 已通关的进度（不写盘）
 ##   --state=level_select|level_end|level_fail  关卡选择页 / 关末结算证据
+##   --state=level_carry|level_carry_select     继承生料：下一关第 1 天 PREP / 选关预览
 
 enum Phase { TITLE, PREP, SERVICE, SETTLE, ENDING, LEVEL_SELECT, LEVEL_END }
 
@@ -62,6 +63,8 @@ var day := 1
 var money := 4500
 var stock_egg := 8
 var stock_meat := 6
+var inherited_egg := 0       # 本关第 1 天继承的生料：上一关已付过钱，备货时不再扣款
+var inherited_meat := 0
 var rep := 2.5
 var income := 0
 var cost := 0
@@ -710,6 +713,22 @@ func _apply_state_args(args: PackedStringArray) -> void:
 			if level_cfg.is_empty():
 				start_level(current_level_id if current_level_id != "" else level_order[0])
 			_debug_level_end("failed")
+		elif a == "--state=level_carry":
+			# 证据：从上一关继承 7 蛋 / 3 肉，停在下一关第 1 天 PREP。
+			campaign["last_end_cash"] = 6000
+			campaign["rep"] = 3.0
+			campaign["carry_stock_egg"] = 7
+			campaign["carry_stock_meat"] = 3
+			level_records = {}
+			var carry_lid: String = level_order[1] if level_order.size() > 1 else level_order[0]
+			start_level(carry_lid)
+		elif a == "--state=level_carry_select":
+			# 证据：选关预览显示上一关带来的继承备货。
+			campaign["last_end_cash"] = 6000
+			campaign["rep"] = 3.0
+			campaign["carry_stock_egg"] = 7
+			campaign["carry_stock_meat"] = 3
+			open_level_select()
 		elif a == "--state=ending" or a == "--state=ending_good":
 			_debug_ending("keep_promise")
 		elif a.begins_with("--state=ending_"):
@@ -1033,6 +1052,8 @@ func _reset_runtime_state() -> void:
 	level_daily_commit_done = 0
 	level_bankrupt = false
 	level_result = {}
+	inherited_egg = 0
+	inherited_meat = 0
 	familiar_guests = {}
 	familiar_bonus_used = {}
 	familiar_tip_today = 0.0
@@ -1223,16 +1244,23 @@ func level_preview(i: int) -> String:
 	var rec: Dictionary = level_records.get(String(it["id"]), {})
 	var cash := 0
 	var r := _b("rep_start", 2.5)
+	var stock_e := 0
+	var stock_m := 0
 	if rec.has("pre_snapshot") and rec["pre_snapshot"] is Dictionary:
 		cash = int(rec["pre_snapshot"].get("cash", 0))
 		r = float(rec["pre_snapshot"].get("rep", r))
+		if bool(rec["pre_snapshot"].get("stock_from_carry", false)):
+			stock_e = int(rec["pre_snapshot"].get("stock_egg", 0))
+			stock_m = int(rec["pre_snapshot"].get("stock_meat", 0))
 	else:
 		cash = LevelGoals.carryover_cash(cfg, int(campaign.get("last_end_cash", 0)), carryover_cfg)
 		r = clampf(float(campaign.get("rep", r)),
 			float(carryover_cfg.get("rep_min", 1.8)), float(carryover_cfg.get("rep_max", 4.8)))
+		stock_e = _carry_stock_from(campaign, "egg")
+		stock_m = _carry_stock_from(campaign, "meat")
 	var ratio := int(round(float(carryover_cfg.get("cash_ratio", 0.30)) * 100.0))
-	return "本关目标：%s\n开局资金 %s（含 %d%% 结转）· 继承口碑 %.1f · 熟客 %d 位" % [
-		_goal_label_summary(cfg), _yuan(cash), ratio, r, _familiar_count()]
+	return "本关目标：%s\n开局资金 %s（含 %d%% 结转）· 继承备货 蛋%d 肉%d · 继承口碑 %.1f · 熟客 %d 位" % [
+		_goal_label_summary(cfg), _yuan(cash), ratio, stock_e, stock_m, r, _familiar_count()]
 
 
 func _familiar_count() -> int:
@@ -1360,8 +1388,6 @@ func start_level(id: String, opts: Dictionary = {}) -> bool:
 	rng.seed = run_seed
 	shop_name = String(balance.get("shop_name", "早点"))
 	_reset_prices()
-	stock_egg = int(balance.get("start_stock_egg", 8))
-	stock_meat = int(balance.get("start_stock_meat", 6))
 	var rec: Dictionary = level_records.get(id, {})
 	var snap: Dictionary = {}
 	if opts.has("snapshot") and opts["snapshot"] is Dictionary:
@@ -1373,6 +1399,12 @@ func start_level(id: String, opts: Dictionary = {}) -> bool:
 	level_start_cash = int(snap.get("cash", 0))
 	level_start_rep = float(snap.get("rep", _b("rep_start", 2.5)))
 	level_relations = (snap["guest_relations"] as Dictionary).duplicate(true) if snap.get("guest_relations", {}) is Dictionary else {}
+	# 生料继承：上一关剩下的蛋/肉直接进本关第 1 天库存；首关仍用默认起始备货。
+	var carried := bool(snap.get("stock_from_carry", false))
+	inherited_egg = clampi(int(snap.get("stock_egg", 0)), 0, _carry_stock_cap("egg")) if carried else 0
+	inherited_meat = clampi(int(snap.get("stock_meat", 0)), 0, _carry_stock_cap("meat")) if carried else 0
+	stock_egg = inherited_egg if carried else int(balance.get("start_stock_egg", 8))
+	stock_meat = inherited_meat if carried else int(balance.get("start_stock_meat", 6))
 	money = level_start_cash
 	rep = clampf(level_start_rep,
 		float(carryover_cfg.get("rep_min", 1.8)), float(carryover_cfg.get("rep_max", 4.8)))
@@ -1392,32 +1424,61 @@ func start_level(id: String, opts: Dictionary = {}) -> bool:
 		_save_campaign()
 	if not sim:
 		var from_snap := rec.has("pre_snapshot") and not opts.has("snapshot")
-		print("[level] %s %s · 开局 %s · 口碑 %.1f · %s" % [
+		print("[level] %s %s · 开局 %s · 口碑 %.1f · 继承备货 蛋%d 肉%d · %s" % [
 			id, String(cfg.get("title", "")), _yuan(money), rep,
-			"关前快照" if from_snap else "按结转公式"])
+			inherited_egg, inherited_meat, "关前快照" if from_snap else "按结转公式"])
 	_sync_ui()
 	return true
 
 
+## 生料继承单独封顶（content.carryover.carry_stock_max），且不超过全局 max_stock。
+func _carry_stock_cap(kind: String) -> int:
+	var caps = carryover_cfg.get("carry_stock_max", {})
+	var cap := 10
+	if caps is Dictionary:
+		cap = int(caps.get(kind, 10))
+	elif typeof(caps) == TYPE_INT or typeof(caps) == TYPE_FLOAT:
+		cap = int(caps)
+	return maxi(0, mini(cap, int(balance.get("max_stock", 30))))
+
+
+## 从结转来源（campaign 或 opts.campaign）读继承生料；未开启生料继承时返回 0。
+func _carry_stock_from(src: Dictionary, kind: String) -> int:
+	if not bool(carryover_cfg.get("carry_raw_stock", true)):
+		return 0
+	var key := "carry_stock_egg" if kind == "egg" else "carry_stock_meat"
+	if not src.has(key):
+		return 0
+	return clampi(int(src.get(key, 0)), 0, _carry_stock_cap(kind))
+
+
+## 本关收摊时能带去下一关的生料（已按 carry_stock_max 封顶）。
+func _level_end_carry_stock(kind: String) -> int:
+	if not bool(carryover_cfg.get("carry_raw_stock", true)):
+		return 0
+	var n := int(stock_egg) if kind == "egg" else int(stock_meat)
+	return clampi(n, 0, _carry_stock_cap(kind))
+
+
 func _compute_start_snapshot(cfg: Dictionary, opts: Dictionary) -> Dictionary:
-	var prev_cash := 0
-	var prev_rep := _b("rep_start", 2.5)
-	var relations: Dictionary = {}
+	var src: Dictionary = {}
 	var cp = opts.get("campaign", {})
 	if cp is Dictionary and not cp.is_empty():
-		prev_cash = int(cp.get("last_end_cash", 0))
-		prev_rep = float(cp.get("rep", prev_rep))
-		if cp.get("guest_relations", {}) is Dictionary:
-			relations = cp["guest_relations"]
+		src = cp
 	elif not campaign.is_empty():
-		prev_cash = int(campaign.get("last_end_cash", 0))
-		prev_rep = float(campaign.get("rep", prev_rep))
-		if campaign.get("guest_relations", {}) is Dictionary:
-			relations = campaign["guest_relations"]
+		src = campaign
+	var prev_cash := int(src.get("last_end_cash", 0))
+	var prev_rep := float(src.get("rep", _b("rep_start", 2.5)))
+	var relations: Dictionary = src["guest_relations"] if src.get("guest_relations", {}) is Dictionary else {}
+	var has_carry := bool(carryover_cfg.get("carry_raw_stock", true)) \
+		and (src.has("carry_stock_egg") or src.has("carry_stock_meat"))
 	return {
 		"cash": LevelGoals.carryover_cash(cfg, prev_cash, carryover_cfg),
 		"rep": clampf(prev_rep,
 			float(carryover_cfg.get("rep_min", 1.8)), float(carryover_cfg.get("rep_max", 4.8))),
+		"stock_egg": _carry_stock_from(src, "egg") if has_carry else 0,
+		"stock_meat": _carry_stock_from(src, "meat") if has_carry else 0,
+		"stock_from_carry": has_carry,
 		"guest_relations": relations.duplicate(true),
 	}
 
@@ -1534,9 +1595,36 @@ func _level_summary() -> Dictionary:
 	return s
 
 
+## 关末打包区结算：未售成品（及在笼未蒸完份数）先按现有规则计浪费，再清零。
+## 打包成品不跨关继承。
+func _settle_packed_level_end() -> void:
+	if not bool(carryover_cfg.get("reset_packed", true)):
+		return
+	var cleared := 0
+	for id in packed:
+		var n := int(packed[id])
+		if n <= 0:
+			continue
+		cleared += n
+		waste_units += n
+		waste_cost += n * _item_cost(String(id))
+	packed = {}
+	for sl in steamer_slots:
+		if String(sl.get("state", "")) == "steaming":
+			waste_units += 1
+			waste_cost += _item_cost(String(sl.get("item_id", "")))
+		sl["state"] = "empty"
+		sl["item_id"] = ""
+		sl["t_left"] = 0.0
+		sl["t_total"] = 0.0
+	if cleared > 0:
+		story_log.append("关末打包区还剩 %d 份没卖出去，按浪费结算后清零。" % cleared)
+
+
 func _finish_level() -> void:
 	if level_cfg.is_empty():
 		return
+	_settle_packed_level_end()
 	var rent := maxi(0, rent_total() - rent_cut)
 	if rent <= 0:
 		rent_paid = true
@@ -1579,6 +1667,9 @@ func _finish_level() -> void:
 		"fail_reasons": fail_reasons,
 		"next_level": next_id,
 		"next_start_cash": next_cash,
+		"next_stock_egg": _level_end_carry_stock("egg"),
+		"next_stock_meat": _level_end_carry_stock("meat"),
+		"carry_stock_cap": {"egg": _carry_stock_cap("egg"), "meat": _carry_stock_cap("meat")},
 		"carry_ratio": float(carryover_cfg.get("cash_ratio", 0.30)),
 		"rep": float(rep),
 		"familiar_count": _familiar_count(),
@@ -1629,6 +1720,8 @@ func _on_level_cleared(res: Dictionary) -> void:
 	# 只有当前推关进度才更新 campaign；重玩旧关只刷新最高印章/最佳余钱。
 	if id == current_level_id:
 		campaign["last_end_cash"] = int(money)
+		campaign["carry_stock_egg"] = int(res.get("next_stock_egg", 0))
+		campaign["carry_stock_meat"] = int(res.get("next_stock_meat", 0))
 		campaign["rep"] = clampf(float(rep),
 			float(carryover_cfg.get("rep_min", 1.8)), float(carryover_cfg.get("rep_max", 4.8)))
 		campaign["guest_relations"] = _merge_relations(campaign.get("guest_relations", {}))
@@ -1716,8 +1809,13 @@ func _prepare_day() -> void:
 	var goal := int(balance.get("goal", 10))
 	var demand := _b("rain_demand", 0.7) if eid == "rain" else 1.0
 	target = maxi(3, int(round(goal * demand)))
-	stock_egg = int(balance.get("start_stock_egg", 8)) if day == 1 else 0
-	stock_meat = int(balance.get("start_stock_meat", 6)) if day == 1 else 0
+	# 第 1 天库存由 start_level/reset_run 决定（含继承生料，继承部分不再扣款）；
+	# 第 2 天起生料不隔夜，清零重新备货。
+	if day > 1:
+		stock_egg = 0
+		stock_meat = 0
+		inherited_egg = 0
+		inherited_meat = 0
 	_refresh_reserves()
 	_maybe_open_event_choice()
 	_sync_ui()
@@ -1787,7 +1885,9 @@ func _unit_cost(kind: String) -> int:
 	return int(round(base * 100.0 * cost_mul))
 
 func _prep_cost() -> int:
-	return stock_egg * _unit_cost("egg") + stock_meat * _unit_cost("meat")
+	# 继承生料已在上一关付过钱：只对超出的份数收钱。
+	return maxi(0, int(stock_egg) - int(inherited_egg)) * _unit_cost("egg") \
+		+ maxi(0, int(stock_meat) - int(inherited_meat)) * _unit_cost("meat")
 
 func _item_cost(id: String) -> int:
 	var cost: Dictionary = _item(id).get("cost", {})

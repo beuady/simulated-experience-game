@@ -115,6 +115,10 @@ func _clean_campaign(src: Dictionary, rep_start: float) -> Dictionary:
 				"fulfilled_count": int(r.get("fulfilled_count", 0)) if _is_number(r.get("fulfilled_count", 0)) else 0,
 				"broken_count": int(r.get("broken_count", 0)) if _is_number(r.get("broken_count", 0)) else 0,
 			}
+	# 生料继承（M1.1）：字段存在才写回，避免新档凭空出现「0 份继承」而跳过首关默认备货。
+	for key in ["carry_stock_egg", "carry_stock_meat"]:
+		if src.has(key):
+			out[key] = maxi(0, int(src[key])) if _is_number(src[key]) else 0
 	return out
 
 
@@ -126,11 +130,17 @@ func _clean_record(src: Dictionary) -> Dictionary:
 	}
 	var snap = src.get("pre_snapshot", {})
 	if snap is Dictionary:
-		out["pre_snapshot"] = {
+		var clean_snap := {
 			"cash": int(snap.get("cash", 0)) if _is_number(snap.get("cash", 0)) else 0,
 			"rep": float(snap.get("rep", 2.5)) if _is_number(snap.get("rep", 2.5)) else 2.5,
 			"guest_relations": (snap.get("guest_relations", {}) as Dictionary).duplicate(true) if snap.get("guest_relations", {}) is Dictionary else {},
 		}
+		if snap.has("stock_from_carry"):
+			clean_snap["stock_from_carry"] = bool(snap.get("stock_from_carry", false))
+		for key in ["stock_egg", "stock_meat"]:
+			if snap.has(key):
+				clean_snap[key] = maxi(0, int(snap[key])) if _is_number(snap[key]) else 0
+		out["pre_snapshot"] = clean_snap
 	return out
 
 
