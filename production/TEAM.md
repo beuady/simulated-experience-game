@@ -108,3 +108,9 @@
 - 执行层回报只贴 PASS/FAIL 与关键字段，不贴整份 JSON、不贴图。
 
 - 同一场景/状态只截一次：状态、配置或内容未变就复用已有截图；需要多状态时用 `--state` 一次生成并复用，不重复截同一张。
+
+## 执行 agent（2026-12-14 起）
+
+- 执行层 worker 默认使用 **Cursor**（`--agent cursor`），不再默认 Claude；需要 Claude/Codex 时显式指定。
+- 新建 bot 默认 agent 也用 cursor（`bot create --agent cursor`）。
+- 首次切换时先用一个小任务验证 Cursor worker 的权限、工具与回报格式。
