@@ -417,6 +417,18 @@ func _apply_content(c: Dictionary) -> void:
 	for g in (c.get("guests", []) if c.get("guests", []) is Array else []):
 		if g is Dictionary and not bool(g.get("level_only", false)):
 			guest_defs.append(g)
+	# JSON 边界：Godot 把数字读成 float，`[2.0].has(2)` 为 false；
+	# 出现日在这里统一转成 int，街坊才会按 appear.days 出现在队伍里。
+	for g in (c.get("guests", []) if c.get("guests", []) is Array else []):
+		if not (g is Dictionary):
+			continue
+		var appear = g.get("appear", {})
+		if not (appear is Dictionary) or not (appear.get("days", []) is Array):
+			continue
+		var days_i: Array = []
+		for v in appear["days"]:
+			days_i.append(int(v))
+		appear["days"] = days_i
 	guest_commitment_defs = c.get("guest_commitments", []) if c.get("guest_commitments", []) is Array else []
 	forecast_cfg = c.get("forecast", {}) if c.get("forecast", {}) is Dictionary else {}
 	steamer_cfg = c.get("steamer", {}) if c.get("steamer", {}) is Dictionary else {}
@@ -1503,13 +1515,20 @@ func _setup_familiar_guests() -> void:
 	story_log.append("第1天：账本上还记着%s的情。" % "、".join(names))
 
 
+## 街坊是否在第 d 天出现。
+## JSON 里的数字统一解析成 float，`[2.0].has(2)` 在 Godot 里是 false，
+## 所以这里逐项按 int 比较（_apply_content 也会在数据边界归一化一次）。
 func _guest_appears(gid: String, d: int) -> bool:
 	var g := _guest_def(gid)
 	if g.is_empty():
 		return false
 	var appear: Dictionary = g.get("appear", {})
-	var days: Array = appear.get("days", [])
-	return days.has(d) or int(appear.get("day", 0)) == d
+	var days = appear.get("days", [])
+	if days is Array:
+		for v in days:
+			if int(v) == d:
+				return true
+	return int(appear.get("day", 0)) == d
 
 
 # ---- 目标判定与关末结算 -----------------------------------------------------------------------
@@ -2252,10 +2271,9 @@ func _build_customers() -> void:
 	for i in range(total):
 		arrivals.append({"kind": "generic"})
 	for g in _active_guest_defs():
-		var appear: Dictionary = g.get("appear", {})
-		var days: Array = appear.get("days", [])
-		if days.has(day) or int(appear.get("day", 0)) == day:
-			_put_kind(arrivals, int(appear.get("arrival_index", -1)), String(g["id"]))
+		var gid := String(g.get("id", ""))
+		if _guest_appears(gid, day):
+			_put_kind(arrivals, int(g.get("appear", {}).get("arrival_index", -1)), gid)
 	# 熟客回馈（跨关记忆）：本关首次光顾时多带 1 位街坊，当天小费概率略高。
 	var familiar_extra := 0
 	for gid in familiar_guests:
