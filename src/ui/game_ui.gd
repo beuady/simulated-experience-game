@@ -36,6 +36,8 @@ class LevelMapPath extends Control:
 var main: Node
 var theme: Theme
 var ui_scale := 1.0
+## --ui-size=WxH：headless 断言用的窗口逻辑尺寸；0 表示读真实窗口。
+var size_override := Vector2.ZERO
 var compact := false
 var last_s := 0.0
 var last_vp := Vector2.ZERO
@@ -124,6 +126,7 @@ var settle_button: Button
 var stamp: PanelContainer
 
 var choice_layer: Control
+var choice_card: PanelContainer
 var choice_chip: Label
 var choice_body: Label
 var choice_buttons: Array = []
@@ -140,6 +143,7 @@ var level_locked_style: StyleBoxFlat
 # ---- 关卡选择（v3 M1 精简列表） ------------------------------------------------------------
 var level_select: Control
 var level_select_card: PanelContainer
+var level_select_scroll: ScrollContainer
 var level_select_title: Label
 var level_select_sub: Label
 var level_map: Control
@@ -156,6 +160,8 @@ var level_end_card: PanelContainer
 var level_end_title: Label
 var level_end_sub: Label
 var level_end_scroll: ScrollContainer
+var level_end_body: VBoxContainer
+var level_end_foot: HBoxContainer
 var level_end_goal_labels: Array = []
 var level_end_stamp_panels: Array = []
 var level_end_carry: Label
@@ -232,7 +238,8 @@ func _flat(bg: Color, pad: int) -> StyleBoxFlat:
 
 func _load_font(path: String, smooth: bool) -> Font:
 	if ResourceLoader.exists(path):
-		var res = load(path)
+		# CACHE_MODE_IGNORE：字体不留在 ResourceLoader 缓存里，headless 退出时不报 RID 泄漏。
+		var res = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE)
 		if res is FontFile:
 			var f: FontFile = res.duplicate()
 			if smooth:
@@ -812,7 +819,8 @@ func _build_settle() -> void:
 	# 正文进滚动区：内容多时卡内滚动，不把卡片撑出屏幕。
 	settle_scroll = ScrollContainer.new()
 	settle_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	settle_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	# RESERVE：滚动条出现时预留宽度，右对齐的金额不会被滚动条压住。
+	settle_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	settle_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	settle_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(settle_scroll)
@@ -889,6 +897,7 @@ func _build_choice() -> void:
 	card.offset_right = 360
 	card.offset_top = -80
 	card.offset_bottom = 220
+	choice_card = card
 	choice_layer.add_child(card)
 	var margin := MarginContainer.new()
 	for side in ["left", "right", "top", "bottom"]:
@@ -955,12 +964,24 @@ func _build_level_select() -> void:
 	v.add_child(head)
 	v.add_child(HSeparator.new())
 
+	# 地图与预览进滚动区：小窗放大字号时地图变高，卡片高度封顶后仍能看全。
+	level_select_scroll = ScrollContainer.new()
+	level_select_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	level_select_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
+	level_select_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	level_select_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(level_select_scroll)
+	var map_box := VBoxContainer.new()
+	map_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	map_box.add_theme_constant_override("separation", 10)
+	level_select_scroll.add_child(map_box)
+
 	# 完整老街地图：6 个关卡节点沿一条蛇形石板路排布（上排 1→2→3，下排 6←5←4）。
 	level_map = Control.new()
 	level_map.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	level_map.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	level_map.custom_minimum_size = Vector2(0, 292)
-	v.add_child(level_map)
+	map_box.add_child(level_map)
 	level_map_path = LevelMapPath.new()
 	level_map_path.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	level_map_path.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1010,7 +1031,7 @@ func _build_level_select() -> void:
 	level_preview_label = _label("", &"Body")
 	level_preview_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	level_preview_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(level_preview_label)
+	map_box.add_child(level_preview_label)
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 10)
 	foot.add_child(_spacer())
@@ -1061,7 +1082,7 @@ func _build_level_end() -> void:
 
 	level_end_scroll = ScrollContainer.new()
 	level_end_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	level_end_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	level_end_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_RESERVE
 	level_end_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	level_end_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	v.add_child(level_end_scroll)
@@ -1069,6 +1090,7 @@ func _build_level_end() -> void:
 	body.add_theme_constant_override("separation", 8)
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	level_end_scroll.add_child(body)
+	level_end_body = body
 
 	level_end_goal_labels = []
 	for i in range(4):
@@ -1101,25 +1123,28 @@ func _build_level_end() -> void:
 		stamp_row.add_child(col)
 		level_end_stamp_panels.append({"panel": pnl, "label": lab, "state": state})
 
-	v.add_child(HSeparator.new())
+	# 结转/失败原因/章节结局都进滚动区：1-6 的结局回读很长，固定卡片高度装不下。
+	# 底部按钮留在滚动区外，任何窗口高度下都完整可见。
+	body.add_child(HSeparator.new())
 	level_end_fail = _label("", &"Body")
 	level_end_fail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	level_end_fail.add_theme_color_override("font_color", Palette.BAD)
 	level_end_fail.visible = false
-	v.add_child(level_end_fail)
+	body.add_child(level_end_fail)
 	level_end_carry = _label("", &"Sub")
 	level_end_carry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	level_end_carry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	v.add_child(level_end_carry)
+	body.add_child(level_end_carry)
 	level_end_ending = _label("", &"Body")
 	level_end_ending.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	level_end_ending.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	level_end_ending.visible = false
-	v.add_child(level_end_ending)
+	body.add_child(level_end_ending)
 
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 10)
 	foot.add_child(_spacer())
+	level_end_foot = foot
 	le_btn_select = _button("选关", &"Secondary", func(): main.open_level_select())
 	le_btn_retry = _button("重打本关", &"Secondary", func(): main.retry_level())
 	le_btn_next = _button("进入下一关", &"Primary", func(): main.enter_next_level())
@@ -1134,51 +1159,68 @@ func _build_level_end() -> void:
 func _layout_level_select() -> void:
 	if level_select_card == null:
 		return
-	var vp := get_viewport().get_visible_rect().size
-	var w := minf(920.0, maxf(320.0, vp.x - 48.0))
-	var h := minf(660.0, maxf(260.0, vp.y - 48.0))
+	var box := _card_size(920.0, 660.0)
+	var w := box.x
+	var h := box.y
 	level_select_card.custom_minimum_size = Vector2(w, h)
 	level_select_card.offset_left = -w / 2.0
 	level_select_card.offset_right = w / 2.0
 	level_select_card.offset_top = -h / 2.0
 	level_select_card.offset_bottom = h / 2.0
 	# 三列两行，蛇形路线：1→2→3 后下折，4→5→6 向左走。
-	var inner_w := maxf(300.0, w - 56.0)
+	# 56 = 左右 margin(28×2)，12 = 给滚动条预留，节点不会被竖条压住。
+	var inner_w := maxf(300.0, w - 56.0 - 12.0)
 	var gap := 32.0
 	var node_w := floorf((inner_w - 2.0 * gap) / 3.0)
-	# 节点里是「编号 / 关名 / 新元素 / 印章」四行，按字体行高留足高度，
-	# 否则 PanelContainer 会被内容撑出地图区，压到下面的预览文字。
-	var node_h := 128.0 if compact else 140.0
-	var row_gap := 48.0 if compact else 56.0
+	# 字号先定（下面还要按 compact 覆盖），再按节点真实最小高度排布：
+	# 节点里是「编号 / 关名 / 新元素 / 印章」四行，字号涨了还按旧高度摆，
+	# PanelContainer 就会被内容撑出地图区，压住下面的预览文字。
+	_apply_level_select_fonts()
+	var base_h := (128.0 if compact else 140.0) * ui_scale
+	var row_gap := (48.0 if compact else 56.0) * ui_scale
+	# 每行高度取该行节点的真实最小高度，避免字号变大后节点互相压住。
+	var row_h: Array = [base_h, base_h]
+	for i in range(level_rows.size()):
+		# +2×ui：面板尺寸落定前量到的高度略小，留一点余量防止第二行压到预览文字。
+		var need: float = (level_rows[i]["panel"] as Control).get_combined_minimum_size().y + 4.0 * ui_scale
+		row_h[0 if i < 3 else 1] = maxf(row_h[0 if i < 3 else 1], need)
+	var y0 := 0.0
+	var y1: float = float(row_h[0]) + row_gap
 	var positions := [
-		Vector2(0.0, 0.0),
-		Vector2(node_w + gap, 0.0),
-		Vector2(2.0 * (node_w + gap), 0.0),
-		Vector2(2.0 * (node_w + gap), node_h + row_gap),
-		Vector2(node_w + gap, node_h + row_gap),
-		Vector2(0.0, node_h + row_gap),
+		Vector2(0.0, y0),
+		Vector2(node_w + gap, y0),
+		Vector2(2.0 * (node_w + gap), y0),
+		Vector2(2.0 * (node_w + gap), y1),
+		Vector2(node_w + gap, y1),
+		Vector2(0.0, y1),
 	]
-	var map_h := node_h * 2.0 + row_gap
+	var map_h: float = y1 + float(row_h[1])
 	for i in range(level_rows.size()):
 		var row: Dictionary = level_rows[i]
 		var pnl: PanelContainer = row["panel"]
+		var rh: float = float(row_h[0 if i < 3 else 1])
 		pnl.position = positions[i] if i < positions.size() else Vector2.ZERO
-		pnl.size = Vector2(node_w, node_h)
-		pnl.custom_minimum_size = Vector2(node_w, node_h)
+		pnl.size = Vector2(node_w, rh)
+		pnl.custom_minimum_size = Vector2(node_w, rh)
 	level_map.custom_minimum_size = Vector2(inner_w, map_h)
 	var pts: Array = []
 	for i in range(level_rows.size()):
 		var pos: Vector2 = positions[i] if i < positions.size() else Vector2.ZERO
-		pts.append(pos + Vector2(node_w / 2.0, node_h / 2.0))
+		var ch: float = float(row_h[0 if i < 3 else 1])
+		pts.append(pos + Vector2(node_w / 2.0, ch / 2.0))
 	level_map_path.points = pts
-	level_start_btn.custom_minimum_size = Vector2(160 if compact else 200, 44 if compact else 48)
+	level_start_btn.custom_minimum_size = Vector2((160.0 if compact else 200.0) * ui_scale, (44.0 if compact else 48.0) * ui_scale)
+	level_back_btn.custom_minimum_size = Vector2(120.0 * ui_scale, 44.0 * ui_scale)
+
+
+## 选关页字号：紧凑窗口压到字号下限（约 9px 物理字），四行才塞得进节点高度。
+func _apply_level_select_fonts() -> void:
 	var floor := _font_floor()
 	for l in [level_select_title, level_select_sub, level_preview_label]:
 		if compact:
 			l.add_theme_font_size_override("font_size", maxi(floor, 14 if l == level_preview_label else 18))
 		else:
 			l.remove_theme_font_size_override("font_size")
-	# 紧凑窗口统一压到字号下限（约 9px 物理字），四行才能塞进节点高度。
 	var node_fs := maxi(floor, 14)
 	for row in level_rows:
 		for k in ["id", "name", "tag", "dots", "status"]:
@@ -1192,16 +1234,16 @@ func _layout_level_select() -> void:
 func _layout_level_end() -> void:
 	if level_end_card == null:
 		return
-	var vp := get_viewport().get_visible_rect().size
-	var w := minf(860.0, maxf(320.0, vp.x - 48.0))
-	var h := minf(640.0, maxf(260.0, vp.y - 48.0))
+	var box := _card_size(860.0, 640.0)
+	var w := box.x
+	var h := box.y
 	level_end_card.custom_minimum_size = Vector2(w, h)
 	level_end_card.offset_left = -w / 2.0
 	level_end_card.offset_right = w / 2.0
 	level_end_card.offset_top = -h / 2.0
 	level_end_card.offset_bottom = h / 2.0
 	for b in [le_btn_select, le_btn_retry, le_btn_next]:
-		b.custom_minimum_size = Vector2(120 if compact else 150, 42 if compact else 46)
+		b.custom_minimum_size = Vector2((120.0 if compact else 150.0) * ui_scale, (42.0 if compact else 46.0) * ui_scale)
 	var floor := _font_floor()
 	for l in [level_end_title, level_end_sub, level_end_carry, level_end_fail, level_end_ending]:
 		if compact:
@@ -1211,6 +1253,18 @@ func _layout_level_end() -> void:
 	for e in level_end_stamp_panels:
 		e["panel"].custom_minimum_size = Vector2(92 if compact else 108, 48 if compact else 54)
 
+
+func _layout_choice() -> void:
+	if choice_card == null:
+		return
+	var box := _card_size(720.0, 300.0)
+	choice_card.custom_minimum_size = box
+	choice_card.offset_left = -box.x / 2.0
+	choice_card.offset_right = box.x / 2.0
+	choice_card.offset_top = -box.y / 2.0
+	choice_card.offset_bottom = box.y / 2.0
+	for b in choice_buttons:
+		b.custom_minimum_size.y = 56.0 * ui_scale
 
 func _stamp_dots(n: int) -> String:
 	n = clampi(n, 0, 3)
@@ -1367,11 +1421,86 @@ func _build_portrait() -> void:
 	l.add_theme_color_override("font_color", Palette.CREAM)
 	portrait.add_child(l)
 
+# ---- 自动断言：关键控件矩形 ----------------------------------------------------------------
+
+## 导出关键控件矩形（CanvasLayer 逻辑坐标，与 _sync_scale 的视口同一空间），
+## 供 --ui-rects 做「不超出视口」的自动断言。空数组 = 控件不存在/不可见。
+func ui_rects() -> Dictionary:
+	var vp := get_viewport().get_visible_rect().size
+	var rows: Array = []
+	for r in settle_rows:
+		rows.append({
+			"label": _rect_of(r["label"]),
+			"value": _rect_of(r["value"]),
+			"value_min": _min_of(r["value"]),
+		})
+	var stamps: Array = []
+	for e in level_end_stamp_panels:
+		stamps.append(_rect_of(e["panel"]))
+	var nodes: Array = []
+	for row in level_rows:
+		nodes.append(_rect_of(row["panel"]))
+	var le_buttons: Array = []
+	for b in [le_btn_select, le_btn_retry, le_btn_next]:
+		le_buttons.append(_rect_of(b))
+	return {
+		"viewport": [vp.x, vp.y],
+		"window": [float(get_window().size.x), float(get_window().size.y)],
+		"min_size": [float(get_window().min_size.x), float(get_window().min_size.y)],
+		"ui_scale": ui_scale,
+		"compact": compact,
+		"settle": {
+			"visible": settle != null and settle.visible,
+			"card": _rect_of(settle_card),
+			"scroll": _rect_of(settle_scroll),
+			"body": _rect_of(settle_body),
+			"body_min": _min_of(settle_body),
+			"footer": _rect_of(settle_footer),
+			"button": _rect_of(settle_button),
+			"rent": _rect_of(settle_rent),
+			"rows": rows,
+		},
+		"level_end": {
+			"visible": level_end != null and level_end.visible,
+			"card": _rect_of(level_end_card),
+			"scroll": _rect_of(level_end_scroll),
+			"body": _rect_of(level_end_body),
+			"body_min": _min_of(level_end_body),
+			"foot": _rect_of(level_end_foot),
+			"buttons": le_buttons,
+			"stamps": stamps,
+		},
+		"level_select": {
+			"visible": level_select != null and level_select.visible,
+			"card": _rect_of(level_select_card),
+			"map": _rect_of(level_map),
+			"nodes": nodes,
+		},
+		"hud": {
+			"ledger": _rect_of(ledger),
+			"open_button": _rect_of(open_button),
+			"key_row": _rect_of(key_row),
+			"footer_hint": _rect_of(footer_hint),
+		},
+	}
+
+func _rect_of(c: Control) -> Array:
+	if c == null or not c.is_visible_in_tree():
+		return []
+	var r := c.get_global_rect()
+	return [r.position.x, r.position.y, r.size.x, r.size.y]
+
+func _min_of(c: Control) -> Array:
+	if c == null:
+		return []
+	var m := c.get_combined_minimum_size()
+	return [m.x, m.y]
+
 # ---- Scale (方案 A：UI 层反向缩放) --------------------------------------------------------
 
 func _sync_scale(force: bool) -> void:
 	var factor := maxf(1.0, DisplayServer.screen_get_scale())
-	var win := Vector2(get_window().size) / factor
+	var win := size_override if size_override.x > 0.0 and size_override.y > 0.0 else Vector2(get_window().size) / factor
 	if win.x <= 0 or win.y <= 0:
 		return
 	var s := minf(win.x / W, win.y / H)
@@ -1413,6 +1542,7 @@ func _sync_scale(force: bool) -> void:
 	_layout_settle()
 	_layout_level_select()
 	_layout_level_end()
+	_layout_choice()
 	for b in key_row.get_children():
 		if b is Button:
 			b.custom_minimum_size = Vector2(72, 36) if comp else Vector2(72, 44) * ui
@@ -1422,6 +1552,8 @@ func _sync_scale(force: bool) -> void:
 func _render_scale() -> float:
 	# 截图时窗口是 shot_size × 屏幕缩放，最终图像会缩回 shot_size；
 	# 字号下限按最终图像算，才能与真实小窗一致。
+	if size_override.x > 0.0 and size_override.y > 0.0:
+		return minf(size_override.x / W, size_override.y / H)
 	var px := Vector2(main.shot_size) if main != null and String(main.shot_path) != "" else Vector2(get_window().size)
 	return minf(px.x / W, px.y / H)
 
@@ -1432,13 +1564,23 @@ func _font_floor() -> int:
 
 ## 收摊卡尺寸：高度上限 = 视口高度 − 上下边距（24×2），内容多时由滚动区承担。
 ## 底部动作区在滚动区之外，所以按钮不会被正文挤走。
+## 卡片基准尺寸 × 字号补偿系数（ui_scale），再按视口留 48px 边距封顶。
+## 拉伸模式是 canvas_items，get_visible_rect() 恒为 1280×720 逻辑画布；
+## 真正随窗口变化的是 ui_scale（小窗放大字号），所以卡片要按同一系数放大，
+## 否则字涨了、卡没涨，右列（金额/印章/按钮）就会溢出并被裁掉。
+func _card_size(base_w: float, base_h: float) -> Vector2:
+	var vp := get_viewport().get_visible_rect().size
+	return Vector2(
+		minf(base_w * ui_scale, maxf(320.0, vp.x - 48.0)),
+		minf(base_h * ui_scale, maxf(260.0, vp.y - 48.0)))
+
 func _layout_settle() -> void:
 	if settle_card == null:
 		return
-	var vp := get_viewport().get_visible_rect().size
-	var w := minf(760.0, maxf(320.0, vp.x - 48.0))
-	var max_h := maxf(240.0, vp.y - 48.0)
-	var ch := minf(620.0, max_h)
+	# 660：1280×720 下 7 行 + 日志 + 房租刚好装下，正文不必滚动（更小的窗口再滚）。
+	var box := _card_size(760.0, 660.0)
+	var w := box.x
+	var ch := box.y
 	settle_card.custom_minimum_size = Vector2(w, ch)
 	settle_card.offset_left = -w / 2.0
 	settle_card.offset_right = w / 2.0
@@ -1476,7 +1618,7 @@ func refresh() -> void:
 	if main == null:
 		return
 	var phase: int = int(main.phase)
-	var win := get_window().size
+	var win := size_override if size_override.x > 0.0 and size_override.y > 0.0 else Vector2(get_window().size)
 	var is_portrait := win.x < win.y
 	portrait.visible = is_portrait
 	var show_ledger: bool = phase == main.Phase.PREP or phase == main.Phase.SERVICE

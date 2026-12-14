@@ -12,6 +12,8 @@ extends Node2D
 ##   --shot=<path>     渲染两帧后保存 PNG 并退出；常与 --state= 配合
 ##   --advance=<秒>    以固定步长 1/60 秒推进营业（可多次累加），用于断言蒸笼/耐心等时序
 ##   --dump-state=<path>  把当前运行时状态写成 JSON 后退出（headless，不渲染、不产图）
+##   --ui-rects        构建 UI 后把关键控件矩形并入 --dump-state 输出（布局断言用）
+##   --ui-size=WxH     布局断言用的窗口逻辑尺寸（headless 下模拟小窗字体补偿）
 ##   --shot-cache=<dir>  截图缓存目录（默认 user://shot_cache；off 关闭）：
 ##                     同一「状态 + 存档/content/balance 哈希 + commit」只渲染一次，命中直接复用
 ##   --winsize=WxH     窗口尺寸
@@ -249,11 +251,14 @@ var shot_stockout_demo := false
 var winsize_given := false
 var advance_secs := 0.0        # --advance 累加秒数：headless 验收用固定步长推进
 var dump_state_path := ""      # --dump-state 输出路径：写 JSON 后退出
+var ui_rects_flag := false     # --ui-rects：构建 UI 后把关键控件矩形并入 dump-state 输出
+var ui_size_override := Vector2i.ZERO   # --ui-size=WxH：headless 断言用的窗口逻辑尺寸
 var shot_cache_dir := "user://shot_cache"   # --shot 缓存目录；off = 关闭缓存
 var shot_cache: Dictionary = {}             # --shot 的 key/指纹（构建一次）
 var shot_state_key := ""                   # 归一化后的状态参数串（写进缓存元数据）
 
 func _ready() -> void:
+	_apply_min_window_size()
 	var args := OS.get_cmdline_user_args()
 	_apply_launch_args(args)
 	if not _load_balance():
@@ -274,7 +279,7 @@ func _ready() -> void:
 	_apply_state_args(args)
 	if advance_secs > 0.0:
 		_run_advance(advance_secs)
-	if dump_state_path != "":
+	if dump_state_path != "" and not ui_rects_flag:
 		var dumped := _dump_state(dump_state_path)
 		if shot_path == "":
 			get_tree().quit(0 if dumped else 1)
@@ -288,9 +293,14 @@ func _ready() -> void:
 	if shot_path != "":
 		_force_shot_window()
 	ui = GameUI.new()
+	if ui_size_override.x > 0 and ui_size_override.y > 0:
+		ui.size_override = Vector2(ui_size_override)
 	add_child(ui)
 	ui.build(self)
 	ui.refresh()
+	if ui_rects_flag:
+		_dump_ui_state(dump_state_path if dump_state_path != "" else "user://ui_rects.json")
+		return
 	if shot_path != "":
 		_prepare_shot_state()
 		_capture_shot()
@@ -309,6 +319,12 @@ func _apply_launch_args(args: PackedStringArray) -> void:
 			advance_secs += maxf(0.0, float(a.substr(10).strip_edges()))
 		elif a.begins_with("--dump-state="):
 			dump_state_path = a.substr(13).strip_edges()
+		elif a == "--ui-rects":
+			ui_rects_flag = true
+		elif a.begins_with("--ui-size="):
+			var wh3 := a.substr(10).split("x")
+			if wh3.size() == 2:
+				ui_size_override = Vector2i(int(wh3[0]), int(wh3[1]))
 		elif a.begins_with("--shot-cache="):
 			shot_cache_dir = a.substr(13).strip_edges()
 		elif a.begins_with("--shot-size="):
@@ -1153,6 +1169,10 @@ func _int_dict(src) -> Dictionary:
 
 ## 只读导出运行时状态为 JSON；不建 UI、不渲染、不产图。返回是否写成功。
 func _dump_state(path: String) -> bool:
+	return _write_json(path, _state_dict())
+
+## 运行时状态字典：--dump-state 与 --ui-rects 共用，后者会额外并入 "ui" 段。
+func _state_dict() -> Dictionary:
 	var q: Array = []
 	for c in queue:
 		q.append({
@@ -1281,6 +1301,10 @@ func _dump_state(path: String) -> bool:
 		},
 		"stderr": [],
 	}
+	return data
+
+
+func _write_json(path: String, data: Dictionary) -> bool:
 	var dir := path.get_base_dir()
 	if dir != "" and dir != ".":
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
@@ -1292,6 +1316,32 @@ func _dump_state(path: String) -> bool:
 	f.close()
 	print("[dump-state] %s phase=%s day=%d money=%d" % [path, _phase_name(), day, money])
 	return true
+
+
+## --ui-rects：构建 UI、等布局落定后，把状态 + 关键控件矩形一起写成 JSON 并退出。
+## headless 下也能跑，用来断言卡片/按钮没有超出视口。
+func _dump_ui_state(path: String) -> void:
+	for _i in range(3):
+		await get_tree().process_frame
+	var data := _state_dict()
+	data["ui"] = ui.ui_rects() if ui != null else {}
+	var ok := _write_json(path, data)
+	# 先释放 UI/字体再退出：headless 下字体 RID 的退出泄漏会打印 ERROR，
+	# 而 verify.sh 把 stderr 里的 ERROR 当失败。
+	if ui != null:
+		ui.queue_free()
+		ui = null
+	for _i in range(3):
+		await get_tree().process_frame
+	get_tree().quit(0 if ok else 1)
+
+
+## PC 窗口下限 640×360 逻辑点：小于它时字体会被放大补偿，卡片再放大也塞不下。
+## Window.size / min_size 用的是物理像素，与 game_ui._sync_scale 的
+## 「窗口像素 ÷ 屏幕缩放」同一口径，所以乘上屏幕缩放才是 640×360 逻辑点。
+func _apply_min_window_size() -> void:
+	var factor := maxi(1, int(round(DisplayServer.screen_get_scale())))
+	get_window().min_size = Vector2i(640, 360) * factor
 
 
 func _force_shot_window() -> void:
