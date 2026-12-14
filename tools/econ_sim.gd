@@ -25,8 +25,14 @@ extends SceneTree
 ##                         AI 策略：空档预蒸 / 只现蒸 / 两档都跑（tag 加·预蒸/·现蒸）
 ##   --out=<路径>          结果 TSV；不传则只打印到 stdout
 ##   --scenarios           改用「5 结局触达」场景矩阵（守诺/被留下/精明/撑着/收摊）
+##   --level=<id>          按 v3 关卡配置跑单关（1-1/1-2/1-3），输出通关率与印章率
+##   --campaign            串联 1-1→1-3，验证 30% 结转；按关输出漏斗通关率
+##   --start-rep=<x>       关卡模式指定继承口碑（模拟从上一关带入，默认 rep_start）
+##   --start-cash=<分>     关卡模式指定上一关余钱（用于 30% 结转，默认 0）
+##   --ai-starts=N         每个动作最多上笼 N 格（默认：旧单局 1，关卡 3）
 ##
 ## 输出：一张 TSV。section=summary 为每策略汇总，section=day 为按天明细。
+## 关卡模式的 summary 行额外填 level / clear_pct / stamp2_pct / stamp3_pct / avg_stamps。
 
 const RUNS_DEFAULT := 200
 const DEFAULT_BALANCE := "res://data/balance.json"
@@ -50,7 +56,7 @@ const BUILTIN_STRATEGIES := [
 	{
 		"name": "中间",
 		"prices": {"egg": 5.0, "meat": 5.0, "mixed": 6.0, "double_egg": 7.0, "double_meat": 8.0},
-		"stock": {"egg": 12, "meat": 10},
+		"stock": {"egg": 16, "meat": 14},
 		"commit": ["volume", "volume", "volume"],
 		"accept": ["zhou"],
 	},
@@ -60,7 +66,34 @@ const BUILTIN_STRATEGIES := [
 		# M-E：差打法的输点改为“定价太低”——备货 12/10 已经够卖、离开率落在
 		# 30–45%，但单价撑不起房租（交租约 15%）。旧的 3/2 备货会让离开率冲到
 		# 80%，超出规格区间，且整体破产 33.3% 也超出 10–30%。
-		"stock": {"egg": 12, "meat": 10},
+		"stock": {"egg": 16, "meat": 14},
+		"commit": ["nostock", "nostock", "nostock"],
+		"accept": [],
+	},
+]
+
+## 关卡模式策略矩阵：1-1~1-3 只开 3 个基础品项（蛋/肉/蛋肉），
+## 目标从「交租活下来」变成「销量/口碑/街坊承诺」，所以价格与备货用基础价位，
+## 而不是旧单局那套用高价压需求、防断货的数值。
+const LEVEL_STRATEGIES := [
+	{
+		"name": "好打法",
+		"prices": {"egg": 5.0, "meat": 5.0, "mixed": 6.0, "double_egg": 7.0, "double_meat": 8.0},
+		"stock": {"egg": 20, "meat": 18},
+		"commit": ["margin", "margin", "margin"],
+		"accept": ["wang"],
+	},
+	{
+		"name": "中间",
+		"prices": {"egg": 6.0, "meat": 6.0, "mixed": 7.0, "double_egg": 8.0, "double_meat": 9.0},
+		"stock": {"egg": 16, "meat": 14},
+		"commit": ["volume", "volume", "volume"],
+		"accept": ["wang"],
+	},
+	{
+		"name": "差打法",
+		"prices": {"egg": 3.5, "meat": 3.5, "mixed": 4.0, "double_egg": 5.0, "double_meat": 5.5},
+		"stock": {"egg": 7, "meat": 6},
 		"commit": ["nostock", "nostock", "nostock"],
 		"accept": [],
 	},
@@ -71,14 +104,14 @@ const SCENARIOS := [
 	{
 		"name": "守诺",
 		"prices": {"egg": 6.0, "meat": 6.0, "mixed": 7.0, "double_egg": 8.0, "double_meat": 9.0},
-		"stock": {"egg": 14, "meat": 12},
+		"stock": {"egg": 20, "meat": 18},
 		"commit": ["margin", "nostock", "margin"],
 		"accept": ["wang", "zhou"],
 	},
 	{
 		"name": "被留下",
 		"prices": {"egg": 3.0, "meat": 3.0, "mixed": 3.5, "double_egg": 4.0, "double_meat": 4.5},
-		"stock": {"egg": 8, "meat": 6},
+		"stock": {"egg": 7, "meat": 6},
 		"commit": ["volume", "volume", "volume"],
 		"accept": ["wang", "zhou"],
 	},
@@ -117,6 +150,7 @@ const COLUMNS := [
 	"stockout_avg", "protect_pct",
 	"leave_pct", "waste_avg", "util_pct", "wait_avg",
 	"r_no_stock", "r_steamer_full", "r_wrong_ready", "r_late",
+	"level", "clear_pct", "stamp2_pct", "stamp3_pct", "avg_stamps",
 ]
 
 var main_script: GDScript
@@ -141,6 +175,14 @@ func _initialize() -> void:
 	proto._load_content()
 	content_template = _steamer_template(proto.content)
 	proto.free()
+	if level_id != "" and not _all_level_ids().has(level_id):
+		push_error("[econ_sim] 未知关卡 --level=%s（可用：%s）" % [level_id, ",".join(_all_level_ids())])
+		quit(1)
+		return
+	if campaign_mode and _all_level_ids().is_empty():
+		push_error("[econ_sim] content.json 没有 chapters，无法 --campaign")
+		quit(1)
+		return
 	var rows: Array = []
 	for path in balance_paths:
 		var bal := _merged_balance(path)
@@ -166,6 +208,12 @@ var steamer_on := true
 var slots_override := 0
 var patience_override := -1.0
 var ai_mode := "presteam"
+var level_id := ""
+var campaign_mode := false
+var verbose := false
+var ai_starts_override := 0
+var start_rep_override := -1.0
+var start_cash_override := -1
 
 func _parse_args(args: PackedStringArray) -> bool:
 	var runs := RUNS_DEFAULT
@@ -207,6 +255,18 @@ func _parse_args(args: PackedStringArray) -> bool:
 			patience_override = float(a.substr(11))
 		elif a.begins_with("--ai="):
 			ai_mode = a.substr(5).strip_edges()
+		elif a.begins_with("--level="):
+			level_id = a.substr(8).strip_edges()
+		elif a == "--campaign":
+			campaign_mode = true
+		elif a == "--verbose":
+			verbose = true
+		elif a.begins_with("--start-rep="):
+			start_rep_override = float(a.substr(12))
+		elif a.begins_with("--start-cash="):
+			start_cash_override = int(a.substr(13))
+		elif a.begins_with("--ai-starts="):
+			ai_starts_override = maxi(1, int(a.substr(12)))
 		elif a.begins_with("--"):
 			push_warning("[econ_sim] 未知参数，忽略：%s" % a)
 		elif a.is_valid_int():
@@ -230,7 +290,10 @@ func _parse_args(args: PackedStringArray) -> bool:
 	if balance_paths.is_empty():
 		balance_paths.append(DEFAULT_BALANCE)
 
-	strategies = (SCENARIOS if use_scenarios else BUILTIN_STRATEGIES).duplicate(true)
+	var default_set: Array = SCENARIOS if use_scenarios else BUILTIN_STRATEGIES
+	if (level_id != "" or campaign_mode) and not use_scenarios:
+		default_set = LEVEL_STRATEGIES
+	strategies = default_set.duplicate(true)
 	if strat_path != "":
 		var loaded := _read_strategies(strat_path)
 		if loaded.is_empty():
@@ -351,7 +414,12 @@ func _run_scheme(bal: Dictionary, scheme: String) -> Array:
 				var tag := _gap_tag(gap)
 				if ai_mode == "both":
 					tag += "·" + ("预蒸" if ai == "presteam" else "现蒸")
-				rows.append_array(_run_strategy(s, b, scheme, gap, tag, ai))
+				if level_id != "" or campaign_mode:
+					rows.append_array(_run_level_strategy(s, b, scheme, gap, tag, ai))
+				else:
+					rows.append_array(_run_strategy(s, b, scheme, gap, tag, ai))
+	if level_id != "" or campaign_mode:
+		return rows
 	if not daily_costs.is_empty() and not strategies.is_empty() and not gaps.is_empty():
 		var gap: float = gaps[gaps.size() - 1]
 		var ai0: String = _ai_modes()[0]
@@ -370,9 +438,16 @@ func _new_game(seed_value: int, bal: Dictionary) -> Node:
 	var g = main_script.new()
 	g.balance = bal
 	g._apply_content(content_template)
+	g.save_enabled = false
 	g.run_seed = seed_value
 	g.reset_run()
 	g.rng.seed = seed_value
+	if (level_id != "" or campaign_mode) and (start_rep_override >= 0.0 or start_cash_override >= 0):
+		g.campaign = {
+			"last_end_cash": maxi(0, start_cash_override),
+			"rep": start_rep_override if start_rep_override >= 0.0 else float(bal.get("rep_start", 2.5)),
+			"guest_relations": {},
+		}
 	g._prepare_day()
 	return g
 
@@ -392,16 +467,37 @@ func _apply(g, s: Dictionary, day_idx: int) -> void:
 	var commits: Array = s.get("commit", [])
 	g.daily_commitment_id = String(commits[day_idx]) if day_idx < commits.size() else "volume"
 	var cap: int = int(g.money) - int(g._daily_cost())
-	while int(g._prep_cost()) > cap and (g.stock_meat > 0 or g.stock_egg > 0):
-		if g.stock_meat > 0:
+	var trim_guard := 0
+	while int(g._prep_cost()) > cap and (g.stock_meat > 0 or g.stock_egg > 0) and trim_guard < 200:
+		trim_guard += 1
+		if not g.level_cfg.is_empty():
+			# 关卡模式按余额等比削减，避免只砍肉导致单边缺料。
+			if g.stock_egg >= g.stock_meat and g.stock_egg > 0:
+				g.stock_egg -= 1
+			elif g.stock_meat > 0:
+				g.stock_meat -= 1
+			elif g.stock_egg > 0:
+				g.stock_egg -= 1
+		elif g.stock_meat > 0:
 			g.stock_meat -= 1
 		elif g.stock_egg > 0:
 			g.stock_egg -= 1
 
-## 模拟玩家操作：每个动作间隔只做一次上笼决定。
+## 模拟玩家操作：每个动作间隔做上笼决定。
+## 旧单局 1 次/动作保持历史基线；关卡模式一个动作最多填 3 格（3 个基础品项、蒸笼 3 格，
+## 相当于玩家在 2 秒里连按几下），否则 2 秒/动作的人工模型会被 10–12 客/天的教学关需求压垮。
 ## presteam：先补队首缺口；队首已覆盖/无人时预蒸需求权重最高的品项。
 ## reactive：只蒸队首当前缺的品项，不预蒸。
 func _ai_step(g, mode: String) -> void:
+	var max_starts := 3 if not g.level_cfg.is_empty() else 1
+	if ai_starts_override > 0:
+		max_starts = ai_starts_override
+	for i in range(max_starts):
+		if not _ai_step_once(g, mode):
+			break
+
+
+func _ai_step_once(g, mode: String) -> bool:
 	# 队首优先；队首缺料/已在蒸时顺延到后面可整单出的客人（与空格键同一口径）。
 	for c in g.queue:
 		for need in g._unmet_needs(c):
@@ -409,11 +505,11 @@ func _ai_step(g, mode: String) -> void:
 				continue
 			if g._can_steam(need):
 				g._start_steam(need)
-				return
+				return true
 	if mode != "presteam":
-		return
+		return false
 	if g.arrivals.is_empty() or g._free_slot() < 0:
-		return
+		return false
 	var weights: Dictionary = g._menu_weights()
 	var orderable: Array = g._orderable_items()
 	var best := ""
@@ -430,9 +526,126 @@ func _ai_step(g, mode: String) -> void:
 			best = sid
 	if best != "":
 		g._start_steam(best)
+		return true
+	return false
 
 func _ready_or_steaming(g, id: String) -> bool:
 	return g._packed_count(id) > 0 or g._steaming_for(id)
+
+func _all_level_ids() -> Array:
+	var out: Array = []
+	var chapters = content_template.get("chapters", [])
+	if not (chapters is Array):
+		return out
+	for ch in chapters:
+		if not (ch is Dictionary):
+			continue
+		var lvs = ch.get("levels", [])
+		if not (lvs is Array):
+			continue
+		var sorted: Array = (lvs as Array).duplicate()
+		sorted.sort_custom(func(a, b): return int(a.get("index", 0)) < int(b.get("index", 0)))
+		for lv in sorted:
+			if lv is Dictionary:
+				out.append(String(lv.get("id", "")))
+	return out
+
+
+func _level_row(s: Dictionary, scheme: String, tag: String, runs: int, lid: String,
+		cleared: int, stamp2: int, stamp3: int, stamps: int) -> Dictionary:
+	var row := {}
+	for col in COLUMNS:
+		row[col] = ""
+	row["section"] = "summary"
+	row["strategy"] = s["name"]
+	row["scheme"] = scheme
+	row["tag"] = tag
+	row["runs"] = str(runs)
+	row["level"] = lid
+	row["clear_pct"] = _pct(cleared, runs)
+	row["stamp2_pct"] = _pct(stamp2, runs)
+	row["stamp3_pct"] = _pct(stamp3, runs)
+	row["avg_stamps"] = _num(stamps, runs, 2)
+	return row
+
+
+## v3 关卡模式：单关跑通/失败，或 --campaign 串联 1-1→1-3 验证 30% 结转。
+func _run_level_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, tag: String, ai: String) -> Array:
+	var runs := seed_hi - seed_lo + 1
+	var chain: Array = _all_level_ids() if campaign_mode else [level_id]
+	var per: Dictionary = {}
+	for lid in chain:
+		per[lid] = {"cleared": 0, "stamp2": 0, "stamp3": 0, "stamps": 0}
+	var campaign_clear := 0
+	var campaign_stamps := 0
+	for r in range(seed_lo, seed_hi + 1):
+		var g = _new_game(r, bal)
+		var all_ok := true
+		var run_stamps := 0
+		for lid in chain:
+			if not g.start_level(String(lid), {"sim": true}):
+				all_ok = false
+				break
+			if verbose:
+				print("[seed %d] %s start cash=%d rep=%.2f" % [r, lid, g.money, g.rep])
+			var blocked := false
+			for d in range(int(g.days_total())):
+				_apply(g, s, d)
+				g._open_shop()
+				if int(g.phase) != g.Phase.SERVICE and not g.choice.is_empty() and String(g.choice.get("kind", "")) == "reserve":
+					g._choose(1)  # 备货不足也照常开门（违约），与旧策略一致
+				if int(g.phase) != g.Phase.SERVICE:
+					blocked = true
+					break
+				var guard := 0
+				var act_t := 0.0
+				while int(g.phase) == g.Phase.SERVICE and guard < 20000:
+					act_t -= 0.1
+					if not g.choice.is_empty():
+						g._choose(int(s.get("guest", 0)))
+					elif act_t <= 0.0:
+						_ai_step(g, ai)
+						act_t = gap
+					g._service_update(0.1)
+					guard += 1
+				if int(g.phase) == g.Phase.SERVICE:
+					blocked = true
+					break
+				g._after_settle()
+				if int(g.phase) == g.Phase.LEVEL_END:
+					break
+			var res: Dictionary = g.level_result
+			if verbose:
+				print("[seed %d] %s cleared=%s stamps=%d cash=%d rep=%.2f stockouts=%s fail=%s" % [
+					r, lid, str(res.get("cleared", false)), int(res.get("stamps", 0)),
+					int(g.money), g.rep, str(g.level_day_stockouts), str(res.get("fail_reasons", []))])
+			if bool(res.get("cleared", false)) and not blocked:
+				var st := int(res.get("stamps", 0))
+				per[lid]["cleared"] += 1
+				per[lid]["stamps"] += st
+				run_stamps += st
+				var fl: Dictionary = res.get("stamp_flags", {})
+				if bool(fl.get("stamp2", false)):
+					per[lid]["stamp2"] += 1
+				if bool(fl.get("stamp3", false)):
+					per[lid]["stamp3"] += 1
+			else:
+				all_ok = false
+				break
+		if all_ok:
+			campaign_clear += 1
+			campaign_stamps += run_stamps
+		g.free()
+	var rows: Array = []
+	for lid in chain:
+		var d: Dictionary = per[lid]
+		rows.append(_level_row(s, scheme, tag, runs, String(lid), int(d["cleared"]),
+			int(d["stamp2"]), int(d["stamp3"]), int(d["stamps"])))
+	if campaign_mode:
+		rows.append(_level_row(s, scheme, tag, runs, "campaign", campaign_clear,
+			0, 0, campaign_stamps))
+	return rows
+
 
 func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, tag: String, ai: String) -> Array:
 	var runs := seed_hi - seed_lo + 1

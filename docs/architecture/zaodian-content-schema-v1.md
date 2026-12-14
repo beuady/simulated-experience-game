@@ -204,3 +204,101 @@ tools/golden.sh
 | 5 | 附加目标按天固定，不加 pools | 保持现状 |
 
 **后续由执行层实现**：§3 的 `cooldown`、§5.2 的 3 个条件键、§8 的校验补全。本文件只定义字段与语义，不含实现。
+
+---
+
+## 11. v2 Schema（v3.0 闯关模式，2026-12-14 M1 落地）
+
+`data/content.json` 顶层 `schema_version` 升至 `2`。新增两个顶层段：
+
+```
+carryover  # 跨关结转规则
+chapters   # 线性章节与关卡配置（M1 只有第一章 1-1~1-3）
+```
+
+`chapters` 缺失或启动参数带 `--legacy` 时回退旧版 3 天单局；关卡模式下
+`items[].available_from_day` 不再生效，品项集合严格由 `levels[].unlocked_items` 决定。
+
+### 11.1 `carryover`
+
+| 字段 | 类型 | 默认 | 语义 |
+|---|---|---|---|
+| `cash_ratio` | float | 0.30 | 下关结转：`clamp(base + floor(prev_cash * ratio), min, max)` |
+| `rep_min` / `rep_max` | float | 1.8 / 4.8 | 口碑继承的钳制区间 |
+| `keep_guest_relations` | bool | true | 街坊关系是否跨关保留 |
+| `reset_stock` | bool | true | 生料与打包区是否在关末清零 |
+| `familiar_extra_customers` | int | 1 | 已兑现街坊在本关首次光顾时追加的随行熟客 |
+| `familiar_tip_bonus` | float | 0.05 | 该熟客当天的小费概率加成 |
+
+### 11.2 `chapters[]`
+
+| 字段 | 类型 | 语义 |
+|---|---|---|
+| `id` / `title` | string | 章节 id 与显示名（M1：`ch1` / `老街这一月`） |
+| `planned_levels` | int | 章节计划关数；UI 用它补「敬请期待」占位（M1 = 6） |
+| `levels[]` | array | 关卡配置，按 `index` 排序；关卡 id 形如 `1-1` |
+
+`levels[]` 字段：
+
+| 字段 | 类型 | 语义 |
+|---|---|---|
+| `id` / `index` / `title` / `subtitle` | string/int | 关卡标识、顺序、显示名与副标题 |
+| `is_tutorial` | bool | 是否教学关（UI 可据此弱化信息） |
+| `new_element_tag` | string | 本关唯一新元素短标（关卡列表展示） |
+| `days` | int | 本关天数（M1 均为 3） |
+| `start_money_base` / `_min` / `_max` | int（分） | 开局资金基准、保底、封顶 |
+| `rent` | int（分） | 第 3 天房租；`0` = 免租，`rent_paid` 目标恒真 |
+| `unlocked_items` | string[] | 本关可点品项；**关卡模式下这是唯一来源** |
+| `enabled_guests` | string[] | 本关出场街坊（含 `level_only` 的 M2 小陈） |
+| `enable_daily_commitments` | bool | 是否显示并结算每日承诺三选一 |
+| `enable_forecast` | bool | 是否生成明日预报 |
+| `event_pools` | object | 天 → 事件 id 数组；单元素池即固定事件 |
+| `balance_overrides` | object | 覆盖 `balance.json` 的标量键（如 `customers`）；只对本关生效 |
+| `primary_goals` | array | 主目标（第 1 印）；全部达成才过关 |
+| `stamp_rules.stamp2` / `.stamp3` | object | 第 2/3 印规则，与主目标独立判定 |
+| `unlocks_next` | string[] | 通关后解锁的关卡 id；M1 的 `1-3` 指向 M2 的 `1-4` |
+
+### 11.3 目标类型（`src/level_goals.gd`）
+
+M1 支持 8 种，其余类型在加载关卡时 `push_error` 并拒绝启动：
+
+`rent_paid` / `total_sold` / `min_rep` / `min_end_cash` / `nostock_days_min` /
+`guest_specific_fulfilled`（需 `guest_id`）/ `guest_zero_breach_and_min` /
+`daily_commit_done_min`。
+
+每条目标必须有 `target`；`guest_specific_fulfilled` 还必须有 `guest_id`。
+M2 预留：`nostock_streak` / `total_gross` / `guest_fulfilled_min` /
+`event_survived`（`event_id` + `max_stockouts`）。
+
+### 11.4 `rush_hour` 事件（M2 行为，M1 仅数据）
+
+`events[]` 新增可选字段 `gap_mul`（float，默认 1.0）：客流间隔乘数。
+M1 已写入 `rush_hour` 定义（`cust` 1.35、`gap_mul` 0.75），但 1-5 与
+`gap_mul` 行为留到 M2。
+
+### 11.5 本地存档（`src/save_manager.gd`）
+
+`user://zaodian_save.json`（`--save=<path>` 可覆盖）：
+
+```jsonc
+{
+  "save_version": 1,
+  "updated_at": "2026-12-14T12:00:00Z",
+  "current_chapter": "ch1",
+  "current_level_id": "1-2",
+  "unlocked_levels": ["1-1", "1-2"],
+  "campaign_state": {
+    "last_end_cash": 4200, "rep": 3.1,
+    "guest_relations": {"wang": {"status": "fulfilled", "fulfilled_count": 1, "broken_count": 0}}
+  },
+  "level_records": {
+    "1-1": {"cleared": true, "best_stamps": 3, "best_cash": 7800,
+             "pre_snapshot": {"cash": 4500, "rep": 2.5, "guest_relations": {}}}
+  }
+}
+```
+
+- 读档做版本、类型与损坏校验；任何异常回退默认新档并 `push_warning`。
+- 写档先写 `.tmp` 再改名，避免半截文件。
+- 通关只更新当前推关的 `campaign_state`；重玩旧关只刷新该关 `best_stamps / best_cash`。
+- 关前快照在首次/推关进入时冻结；失败重试完整恢复现金、口碑与街坊关系。

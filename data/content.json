@@ -1,5 +1,5 @@
 {
-  "schema_version": 1,
+  "schema_version": 2,
   "items": [
     {
       "id": "egg",
@@ -276,6 +276,24 @@
       "bonus": 0,
       "forecastable": true,
       "forecast_text": "明天看着是晴天。",
+      "choice": null
+    },
+    {
+      "id": "rush_hour",
+      "name": "早高峰抢单",
+      "note": "赶上班的人挤成一团 · 客流增、来得更急",
+      "cust": 1.35,
+      "gap_mul": 0.75,
+      "cost": 1.0,
+      "egg_bias": 1.1,
+      "meat_bias": 1.1,
+      "mixed_bias": 1.0,
+      "double_egg_bias": 0.9,
+      "double_meat_bias": 0.9,
+      "fee": 0,
+      "bonus": 0,
+      "forecastable": true,
+      "forecast_text": "明天早高峰会特别挤，提前多蒸几份进打包区。",
       "choice": null
     }
   ],
@@ -644,5 +662,213 @@
     "auto_serve": true,
     "waste_counts_leftover": true,
     "allow_cancel": false
-  }
+  },
+  "carryover": {
+    "cash_ratio": 0.3,
+    "rep_min": 1.8,
+    "rep_max": 4.8,
+    "keep_guest_relations": true,
+    "reset_stock": true,
+    "familiar_extra_customers": 1,
+    "familiar_tip_bonus": 0.05
+  },
+  "chapters": [
+    {
+      "id": "ch1",
+      "title": "老街这一月",
+      "planned_levels": 6,
+      "levels": [
+        {
+          "id": "1-1",
+          "index": 1,
+          "title": "清晨开张",
+          "subtitle": "把第一笼肠粉蒸热",
+          "is_tutorial": true,
+          "new_element_tag": "蒸笼与打包出餐",
+          "days": 3,
+          "start_money_base": 4500,
+          "start_money_min": 4000,
+          "start_money_max": 6500,
+          "rent": 0,
+          "unlocked_items": [
+            "egg",
+            "meat",
+            "mixed"
+          ],
+          "enabled_guests": [],
+          "enable_daily_commitments": false,
+          "enable_forecast": false,
+          "event_pools": {
+            "1": [
+              "clear"
+            ],
+            "2": [
+              "clear"
+            ],
+            "3": [
+              "clear"
+            ]
+          },
+          "balance_overrides": {
+            "customers": 10
+          },
+          "primary_goals": [
+            {
+              "type": "total_sold",
+              "target": 24,
+              "label": "3天累计卖出 24 份"
+            }
+          ],
+          "stamp_rules": {
+            "stamp2": {
+              "type": "min_end_cash",
+              "target": 5500,
+              "label": "收摊余钱 ≥ ¥55"
+            },
+            "stamp3": {
+              "type": "nostock_days_min",
+              "target": 1,
+              "label": "至少 1 天全天零断货"
+            }
+          },
+          "unlocks_next": [
+            "1-2"
+          ]
+        },
+        {
+          "id": "1-2",
+          "index": 2,
+          "title": "雨天与王阿姨",
+          "subtitle": "看天备货，留份熟客肠粉",
+          "is_tutorial": true,
+          "new_element_tag": "天气预报 + 王阿姨预留",
+          "days": 3,
+          "start_money_base": 4000,
+          "start_money_min": 3800,
+          "start_money_max": 6500,
+          "rent": 8000,
+          "unlocked_items": [
+            "egg",
+            "meat",
+            "mixed"
+          ],
+          "enabled_guests": [
+            "wang"
+          ],
+          "enable_daily_commitments": false,
+          "enable_forecast": true,
+          "event_pools": {
+            "1": [
+              "clear"
+            ],
+            "2": [
+              "rain"
+            ],
+            "3": [
+              "clear"
+            ]
+          },
+          "balance_overrides": {
+            "customers": 11
+          },
+          "primary_goals": [
+            {
+              "type": "rent_paid",
+              "target": 1,
+              "label": "第 3 天交上 ¥80 房租"
+            },
+            {
+              "type": "guest_specific_fulfilled",
+              "guest_id": "wang",
+              "target": 1,
+              "label": "兑现王阿姨的预留承诺"
+            }
+          ],
+          "stamp_rules": {
+            "stamp2": {
+              "type": "min_end_cash",
+              "target": 2000,
+              "label": "交租后余钱 ≥ ¥20"
+            },
+            "stamp3": {
+              "type": "guest_zero_breach_and_min",
+              "target": 1,
+              "label": "街坊 0 违约且兑现 ≥ 1 项"
+            }
+          },
+          "unlocks_next": [
+            "1-3"
+          ]
+        },
+        {
+          "id": "1-3",
+          "index": 3,
+          "title": "考试周与每日立誓",
+          "subtitle": "选定每日承诺，攒出好口碑",
+          "is_tutorial": false,
+          "new_element_tag": "每日承诺三选一",
+          "days": 3,
+          "start_money_base": 4000,
+          "start_money_min": 3800,
+          "start_money_max": 6800,
+          "rent": 6000,
+          "unlocked_items": [
+            "egg",
+            "meat",
+            "mixed"
+          ],
+          "enabled_guests": [
+            "wang",
+            "student"
+          ],
+          "enable_daily_commitments": true,
+          "enable_forecast": true,
+          "event_pools": {
+            "1": [
+              "exam",
+              "clear"
+            ],
+            "2": [
+              "cold",
+              "exam"
+            ],
+            "3": [
+              "clear",
+              "cold"
+            ]
+          },
+          "balance_overrides": {
+            "customers": 12
+          },
+          "primary_goals": [
+            {
+              "type": "min_rep",
+              "target": 3.3,
+              "label": "第 3 天收摊口碑 ≥ 3.3"
+            },
+            {
+              "type": "rent_paid",
+              "target": 1,
+              "label": "第 3 天交上 ¥60 房租"
+            }
+          ],
+          "stamp_rules": {
+            "stamp2": {
+              "type": "daily_commit_done_min",
+              "target": 2,
+              "label": "达成每日承诺 ≥ 2 次"
+            },
+            "stamp3": {
+              "type": "guest_zero_breach_and_min",
+              "target": 1,
+              "label": "街坊 0 违约且兑现 ≥ 1 项"
+            }
+          },
+          "unlocks_next": [
+            "1-4"
+          ]
+        }
+      ]
+    }
+  ]
 }

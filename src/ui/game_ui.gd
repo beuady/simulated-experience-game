@@ -24,6 +24,7 @@ var ledger: PanelContainer
 var ledger_vbox: VBoxContainer
 var header_name: Label
 var header_day: Label
+var header_goal: Label
 var event_box: HBoxContainer
 var event_accent: ColorRect
 var event_art: TextureRect
@@ -37,6 +38,7 @@ var prep_footer: VBoxContainer
 var item_rows: Array = []
 var field_rows: Array = []
 var group_rules: Array = []
+var commit_box: VBoxContainer
 var commit_buttons: Array = []
 var commit_desc: Label
 var commit_hint: Label
@@ -104,6 +106,36 @@ var tile_style: StyleBoxFlat
 var tile_style_low: StyleBoxFlat
 var stamp_style: StyleBoxFlat
 var card_style: StyleBoxFlat
+var level_sel_style: StyleBoxFlat
+var level_locked_style: StyleBoxFlat
+
+# ---- 关卡选择（v3 M1 精简列表） ------------------------------------------------------------
+var level_select: Control
+var level_select_card: PanelContainer
+var level_select_title: Label
+var level_select_sub: Label
+var level_scroll: ScrollContainer
+var level_rows_box: VBoxContainer
+var level_rows: Array = []
+var level_preview_label: Label
+var level_start_btn: Button
+var level_back_btn: Button
+
+# ---- 关末结算（3 枚印章） ------------------------------------------------------------------
+var level_end: Control
+var level_end_card: PanelContainer
+var level_end_title: Label
+var level_end_sub: Label
+var level_end_scroll: ScrollContainer
+var level_end_goal_labels: Array = []
+var level_end_stamp_panels: Array = []
+var level_end_carry: Label
+var level_end_fail: Label
+var le_btn_next: Button
+var le_btn_retry: Button
+var le_btn_select: Button
+var level_stamp_on: StyleBoxFlat
+var level_stamp_off: StyleBoxFlat
 
 func build(owner_node: Node) -> void:
 	main = owner_node
@@ -122,6 +154,26 @@ func build(owner_node: Node) -> void:
 	card_style.set_border_width_all(2)
 	card_style.border_color = Palette.INK_30
 	card_style.set_corner_radius_all(2)
+	level_sel_style = StyleBoxFlat.new()
+	level_sel_style.bg_color = Palette.PAPER_ALT
+	level_sel_style.set_border_width_all(3)
+	level_sel_style.border_color = Palette.SEAL
+	level_sel_style.set_corner_radius_all(2)
+	level_locked_style = StyleBoxFlat.new()
+	level_locked_style.bg_color = Palette.PAPER_ALT.darkened(0.05)
+	level_locked_style.set_border_width_all(1)
+	level_locked_style.border_color = Palette.INK_30
+	level_locked_style.set_corner_radius_all(2)
+	level_stamp_on = StyleBoxFlat.new()
+	level_stamp_on.bg_color = Palette.PAPER_ALT
+	level_stamp_on.set_border_width_all(3)
+	level_stamp_on.border_color = Palette.SEAL_DEEP
+	level_stamp_on.set_corner_radius_all(2)
+	level_stamp_off = StyleBoxFlat.new()
+	level_stamp_off.bg_color = Color.TRANSPARENT
+	level_stamp_off.set_border_width_all(2)
+	level_stamp_off.border_color = Palette.INK_30
+	level_stamp_off.set_corner_radius_all(2)
 
 	for n in ["event.rain", "event.newstall", "event.cold", "weather.sun", "weather.rain", "weather.cold", "weather.hot"]:
 		if not ui_tex.has(n):
@@ -133,6 +185,8 @@ func build(owner_node: Node) -> void:
 	_build_toast()
 	_build_settle()
 	_build_choice()
+	_build_level_select()
+	_build_level_end()
 	_build_portrait()
 	_sync_scale(true)
 
@@ -292,6 +346,11 @@ func _build_ledger() -> void:
 
 	ledger_vbox.add_child(HSeparator.new())
 
+	header_goal = _label("", &"Micro")
+	header_goal.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	header_goal.visible = false
+	ledger_vbox.add_child(header_goal)
+
 	event_box = HBoxContainer.new()
 	event_box.add_theme_constant_override("separation", 8)
 	event_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -370,16 +429,19 @@ func _build_ledger() -> void:
 		row.add_child(dec)
 		row.add_child(state)
 		guest_box.add_child(row)
-		guest_rows.append({"id": cid, "offer": offer, "accept": acc, "decline": dec, "state": state})
+		guest_rows.append({"id": cid, "offer": offer, "accept": acc, "decline": dec, "state": state, "row": row})
 	guest_limit = _label("最多答应 2 件", &"Micro")
 	guest_box.add_child(guest_limit)
 
-	# 今日承诺（三选一，横排：一行放得下 5 品项的账本）
+	# 今日承诺（三选一；M1 的 1-1~1-3 关闭时整块隐藏）
+	commit_box = VBoxContainer.new()
+	commit_box.add_theme_constant_override("separation", 3)
+	prep_box.add_child(commit_box)
 	var commit_head_row := HBoxContainer.new()
 	commit_head_row.add_theme_constant_override("separation", 6)
 	commit_head_row.add_child(_ui_icon("ui.goal", 16))
 	commit_head_row.add_child(_label("今日承诺（选一个）", &"Sub"))
-	prep_box.add_child(commit_head_row)
+	commit_box.add_child(commit_head_row)
 	commit_buttons = []
 	var crow := HBoxContainer.new()
 	crow.add_theme_constant_override("separation", 6)
@@ -390,11 +452,11 @@ func _build_ledger() -> void:
 		b.custom_minimum_size.y = 28
 		crow.add_child(b)
 		commit_buttons.append({"id": cid, "button": b})
-	prep_box.add_child(crow)
+	commit_box.add_child(crow)
 	commit_desc = _label("", &"Micro")
-	prep_box.add_child(commit_desc)
+	commit_box.add_child(commit_desc)
 	commit_hint = _label("", &"Micro")
-	prep_box.add_child(commit_hint)
+	commit_box.add_child(commit_hint)
 
 	# 品项价格行（5）+ 备货行（2），共 7 个字段，与 main._fields() 同序
 	field_rows = []
@@ -813,6 +875,362 @@ func _build_choice() -> void:
 		v.add_child(b)
 		choice_buttons.append(b)
 
+# ---- 关卡选择（M1：一张账本纸上的 6 行清单） ------------------------------------------------
+
+func _build_level_select() -> void:
+	level_select = Control.new()
+	level_select.set_anchors_preset(Control.PRESET_FULL_RECT)
+	level_select.mouse_filter = Control.MOUSE_FILTER_STOP
+	level_select.visible = false
+	root.add_child(level_select)
+	var scrim := ColorRect.new()
+	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scrim.color = Palette.SCRIM
+	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	level_select.add_child(scrim)
+
+	level_select_card = PanelContainer.new()
+	level_select_card.theme_type_variation = &"Card"
+	level_select_card.set_anchors_preset(Control.PRESET_CENTER)
+	level_select.add_child(level_select_card)
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 28)
+	level_select_card.add_child(margin)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	margin.add_child(v)
+
+	var head := HBoxContainer.new()
+	level_select_title = _label("", &"Title")
+	level_select_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	level_select_sub = _label("", &"Sub")
+	level_select_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	head.add_child(level_select_title)
+	head.add_child(level_select_sub)
+	v.add_child(head)
+	v.add_child(HSeparator.new())
+
+	level_scroll = ScrollContainer.new()
+	level_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	level_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	level_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	level_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(level_scroll)
+	level_rows_box = VBoxContainer.new()
+	level_rows_box.add_theme_constant_override("separation", 6)
+	level_rows_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	level_scroll.add_child(level_rows_box)
+
+	level_rows = []
+	for i in range(6):
+		var pnl := PanelContainer.new()
+		pnl.mouse_filter = Control.MOUSE_FILTER_STOP
+		pnl.add_theme_stylebox_override("panel", card_style)
+		pnl.custom_minimum_size.y = 54
+		var m := MarginContainer.new()
+		m.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		for side in ["left", "right"]:
+			m.add_theme_constant_override("margin_" + side, 12)
+		for side in ["top", "bottom"]:
+			m.add_theme_constant_override("margin_" + side, 6)
+		pnl.add_child(m)
+		var row := HBoxContainer.new()
+		row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		row.add_theme_constant_override("separation", 10)
+		m.add_child(row)
+		var nm := _label("", &"BodyStrong")
+		nm.custom_minimum_size.x = 168
+		var tag := _label("", &"Micro")
+		tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		tag.clip_text = true
+		var dots := _label("", &"Pixel")
+		dots.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		dots.custom_minimum_size.x = 76
+		var status := _label("", &"Micro")
+		status.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		status.custom_minimum_size.x = 64
+		row.add_child(nm)
+		row.add_child(tag)
+		row.add_child(dots)
+		row.add_child(status)
+		level_rows_box.add_child(pnl)
+		var idx := i
+		pnl.gui_input.connect(func(ev: InputEvent) -> void:
+			if ev is InputEventMouseButton and ev.pressed and ev.button_index == MOUSE_BUTTON_LEFT:
+				main.select_level(idx))
+		level_rows.append({"panel": pnl, "name": nm, "tag": tag, "dots": dots, "status": status})
+
+	level_preview_label = _label("", &"Body")
+	level_preview_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	level_preview_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(level_preview_label)
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 10)
+	foot.add_child(_spacer())
+	level_back_btn = _button("返回", &"Secondary", func(): main.back_to_title())
+	level_back_btn.custom_minimum_size = Vector2(120, 44)
+	level_start_btn = _button("开张营业", &"Primary", func(): main.start_selected_level())
+	level_start_btn.custom_minimum_size = Vector2(200, 48)
+	foot.add_child(level_back_btn)
+	foot.add_child(level_start_btn)
+	v.add_child(foot)
+
+
+# ---- 关末结算（主目标 + 3 枚印章 + 结转预览） ------------------------------------------------
+
+func _build_level_end() -> void:
+	level_end = Control.new()
+	level_end.set_anchors_preset(Control.PRESET_FULL_RECT)
+	level_end.mouse_filter = Control.MOUSE_FILTER_STOP
+	level_end.visible = false
+	root.add_child(level_end)
+	var scrim := ColorRect.new()
+	scrim.set_anchors_preset(Control.PRESET_FULL_RECT)
+	scrim.color = Palette.SCRIM
+	scrim.mouse_filter = Control.MOUSE_FILTER_STOP
+	level_end.add_child(scrim)
+
+	level_end_card = PanelContainer.new()
+	level_end_card.theme_type_variation = &"Card"
+	level_end_card.set_anchors_preset(Control.PRESET_CENTER)
+	level_end.add_child(level_end_card)
+	var margin := MarginContainer.new()
+	for side in ["left", "right", "top", "bottom"]:
+		margin.add_theme_constant_override("margin_" + side, 30)
+	level_end_card.add_child(margin)
+	var v := VBoxContainer.new()
+	v.add_theme_constant_override("separation", 10)
+	margin.add_child(v)
+
+	var head := HBoxContainer.new()
+	level_end_title = _label("", &"Title")
+	level_end_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	level_end_sub = _label("", &"BodyStrong")
+	level_end_sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	head.add_child(level_end_title)
+	head.add_child(level_end_sub)
+	v.add_child(head)
+	v.add_child(HSeparator.new())
+
+	level_end_scroll = ScrollContainer.new()
+	level_end_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	level_end_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	level_end_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	level_end_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(level_end_scroll)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 8)
+	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	level_end_scroll.add_child(body)
+
+	level_end_goal_labels = []
+	for i in range(4):
+		var l := _label("", &"Body")
+		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		l.visible = false
+		body.add_child(l)
+		level_end_goal_labels.append(l)
+
+	body.add_child(HSeparator.new())
+	var stamp_row := HBoxContainer.new()
+	stamp_row.add_theme_constant_override("separation", 14)
+	body.add_child(stamp_row)
+	level_end_stamp_panels = []
+	for name in ["过关", "账顺", "街坊夸"]:
+		var col := VBoxContainer.new()
+		col.add_theme_constant_override("separation", 2)
+		var pnl := PanelContainer.new()
+		pnl.custom_minimum_size = Vector2(108, 54)
+		pnl.rotation = deg_to_rad(-3.0)
+		pnl.add_theme_stylebox_override("panel", level_stamp_off)
+		var lab := _label(name, &"BodyStrong")
+		lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		lab.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		pnl.add_child(lab)
+		var state := _label("", &"Micro")
+		state.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		col.add_child(pnl)
+		col.add_child(state)
+		stamp_row.add_child(col)
+		level_end_stamp_panels.append({"panel": pnl, "label": lab, "state": state})
+
+	v.add_child(HSeparator.new())
+	level_end_fail = _label("", &"Body")
+	level_end_fail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	level_end_fail.add_theme_color_override("font_color", Palette.BAD)
+	level_end_fail.visible = false
+	v.add_child(level_end_fail)
+	level_end_carry = _label("", &"Sub")
+	level_end_carry.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	level_end_carry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(level_end_carry)
+
+	var foot := HBoxContainer.new()
+	foot.add_theme_constant_override("separation", 10)
+	foot.add_child(_spacer())
+	le_btn_select = _button("选关", &"Secondary", func(): main.open_level_select())
+	le_btn_retry = _button("重打本关", &"Secondary", func(): main.retry_level())
+	le_btn_next = _button("进入下一关", &"Primary", func(): main.enter_next_level())
+	for b in [le_btn_select, le_btn_retry, le_btn_next]:
+		b.custom_minimum_size.y = 46
+	foot.add_child(le_btn_select)
+	foot.add_child(le_btn_retry)
+	foot.add_child(le_btn_next)
+	v.add_child(foot)
+
+
+func _layout_level_select() -> void:
+	if level_select_card == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var w := minf(880.0, maxf(320.0, vp.x - 48.0))
+	var h := minf(640.0, maxf(260.0, vp.y - 48.0))
+	level_select_card.custom_minimum_size = Vector2(w, h)
+	level_select_card.offset_left = -w / 2.0
+	level_select_card.offset_right = w / 2.0
+	level_select_card.offset_top = -h / 2.0
+	level_select_card.offset_bottom = h / 2.0
+	for row in level_rows:
+		row["panel"].custom_minimum_size.y = 44.0 if compact else 56.0
+	level_start_btn.custom_minimum_size = Vector2(160 if compact else 200, 44 if compact else 48)
+	var floor := _font_floor()
+	for l in [level_select_title, level_select_sub, level_preview_label]:
+		if compact:
+			l.add_theme_font_size_override("font_size", maxi(floor, 14 if l == level_preview_label else 18))
+		else:
+			l.remove_theme_font_size_override("font_size")
+
+
+func _layout_level_end() -> void:
+	if level_end_card == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var w := minf(860.0, maxf(320.0, vp.x - 48.0))
+	var h := minf(640.0, maxf(260.0, vp.y - 48.0))
+	level_end_card.custom_minimum_size = Vector2(w, h)
+	level_end_card.offset_left = -w / 2.0
+	level_end_card.offset_right = w / 2.0
+	level_end_card.offset_top = -h / 2.0
+	level_end_card.offset_bottom = h / 2.0
+	for b in [le_btn_select, le_btn_retry, le_btn_next]:
+		b.custom_minimum_size = Vector2(120 if compact else 150, 42 if compact else 46)
+	var floor := _font_floor()
+	for l in [level_end_title, level_end_sub, level_end_carry, level_end_fail]:
+		if compact:
+			l.add_theme_font_size_override("font_size", maxi(floor, 14 if (l == level_end_carry or l == level_end_fail) else 18))
+		else:
+			l.remove_theme_font_size_override("font_size")
+	for e in level_end_stamp_panels:
+		e["panel"].custom_minimum_size = Vector2(92 if compact else 108, 48 if compact else 54)
+
+
+func _stamp_dots(n: int) -> String:
+	n = clampi(n, 0, 3)
+	return "●".repeat(n) + "○".repeat(3 - n)
+
+
+func _refresh_level_select() -> void:
+	level_select_title.text = "第一章 · %s" % String(main.chapter_title)
+	level_select_sub.text = "已获印章 %d / %d" % [
+		int(main._total_stamps()), int(main.level_order.size()) * 3]
+	var items: Array = main.level_menu_items()
+	var selected := int(main.level_select_index)
+	for i in range(level_rows.size()):
+		var row: Dictionary = level_rows[i]
+		if i >= items.size():
+			row["panel"].visible = false
+			continue
+		var it: Dictionary = items[i]
+		row["panel"].visible = true
+		var real := bool(it["real"])
+		row["name"].text = "%s %s" % [it["id"], it["title"]]
+		row["tag"].text = String(it["tag"]) if real else "M2 开放"
+		row["dots"].text = _stamp_dots(int(it["stamps"])) if real else "— — —"
+		var st := ""
+		if not real or bool(it["locked"]):
+			st = "锁"
+		elif bool(it["is_current"]):
+			st = "当前"
+		elif bool(it["cleared"]):
+			st = "已通"
+		else:
+			st = "开张"
+		row["status"].text = st
+		var style: StyleBoxFlat = card_style
+		if i == selected and not bool(it["locked"]):
+			style = level_sel_style
+		elif not real or bool(it["locked"]):
+			style = level_locked_style
+		row["panel"].add_theme_stylebox_override("panel", style)
+		var locked := not real or bool(it["locked"])
+		var col: Color = Palette.INK_FAINT if locked else (Palette.SEAL_TEXT if i == selected else Palette.INK)
+		row["name"].add_theme_color_override("font_color", col)
+		row["dots"].add_theme_color_override("font_color",
+			Palette.SEAL if int(it["stamps"]) > 0 else (Palette.INK_FAINT if locked else Palette.INK_SOFT))
+		row["status"].add_theme_color_override("font_color",
+			Palette.SEAL_TEXT if bool(it["is_current"]) else (Palette.INK_FAINT if locked else Palette.INK_SOFT))
+	level_preview_label.text = main.level_preview(selected)
+	var ok := selected >= 0 and selected < items.size() and bool(items[selected]["real"]) and not bool(items[selected]["locked"])
+	level_start_btn.disabled = not ok
+	level_start_btn.text = "开张营业" if not ok or not bool(items[selected]["cleared"]) else "重玩这一关"
+
+
+func _refresh_level_end() -> void:
+	var r: Dictionary = main.level_result
+	if r.is_empty():
+		return
+	var cleared := bool(r.get("cleared", false))
+	var stamps := int(r.get("stamps", 0))
+	level_end_title.text = "%s %s · 本关结算" % [r.get("level_id", ""), r.get("title", "")]
+	level_end_sub.text = ("过关 · %d / 3 印" % stamps) if cleared else "未过关 · 0 印"
+	level_end_sub.add_theme_color_override("font_color", Palette.GOOD if cleared else Palette.BAD)
+	var goals: Array = r.get("goals", [])
+	for i in range(level_end_goal_labels.size()):
+		var l: Label = level_end_goal_labels[i]
+		if i < goals.size():
+			var g: Dictionary = goals[i]
+			l.visible = true
+			l.text = "%s %s ｜ %s" % ["✓" if bool(g.get("done", false)) else "×",
+				String(g.get("label", "")), String(g.get("progress", ""))]
+			l.add_theme_color_override("font_color", Palette.GOOD if bool(g.get("done", false)) else Palette.BAD)
+		else:
+			l.visible = false
+	var fl: Dictionary = r.get("stamp_flags", {})
+	var keys := ["primary", "stamp2", "stamp3"]
+	for i in range(level_end_stamp_panels.size()):
+		var e: Dictionary = level_end_stamp_panels[i]
+		var ok := bool(fl.get(keys[i], false))
+		e["panel"].add_theme_stylebox_override("panel", level_stamp_on if ok else level_stamp_off)
+		e["label"].add_theme_color_override("font_color", Palette.SEAL_DEEP if ok else Palette.INK_FAINT)
+		e["state"].text = "已盖" if ok else "未盖"
+		e["state"].add_theme_color_override("font_color", Palette.SEAL_TEXT if ok else Palette.INK_FAINT)
+	var next_id := String(r.get("next_level", ""))
+	var next_start := int(r.get("next_start_cash", 0))
+	var ratio := int(round(float(r.get("carry_ratio", 0.30)) * 100.0))
+	if cleared:
+		level_end_fail.visible = false
+		var end_cash := int(r.get("end_cash", 0))
+		if next_id != "":
+			var carry_in := next_start - int(main.level_by_id[next_id].get("start_money_base", next_start))
+			level_end_carry.text = "余钱 %s → 下关结转 %d%% %s · 下关开局 %s ｜ 继承口碑 %.1f · 熟客 %d 位" % [
+				main._yuan(end_cash), ratio, main._yuan(maxi(0, carry_in)), main._yuan(next_start),
+				float(r.get("rep", 0.0)), int(r.get("familiar_count", 0))]
+		else:
+			level_end_carry.text = "余钱 %s ｜ 继承口碑 %.1f · 后续关卡 M2 开放。" % [
+				main._yuan(end_cash), float(r.get("rep", 0.0))]
+	else:
+		level_end_fail.visible = true
+		var reasons: Array = r.get("fail_reasons", [])
+		level_end_fail.text = "未达成：" + ("；".join(reasons) if not reasons.is_empty() else "主目标")
+		level_end_carry.text = "关前快照：%s / 口碑 %.1f。重打本关从这里重来，已通关记录与印章保留。" % [
+			main._yuan(int(r.get("start_cash", 0))), float(r.get("start_rep", 0.0))]
+	le_btn_next.visible = cleared and next_id != ""
+	le_btn_next.text = "进入下一关"
+	le_btn_retry.visible = true
+	le_btn_select.visible = true
+
+
 func _build_portrait() -> void:
 	portrait = Control.new()
 	portrait.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -857,7 +1275,7 @@ func _sync_scale(force: bool) -> void:
 	# Keep the canvas in 1280x720 logical space; compensate small windows by
 	# enlarging UI units instead of transforming the layer (works with aspect=keep).
 	transform = Transform2D.IDENTITY
-	ZaodianTheme.apply_scale(theme, ui)
+	ZaodianTheme.apply_scale(theme, ui, _render_scale())
 	var panel := (340.0 if comp else 440.0) * ui
 	ledger.offset_left = -panel
 	ledger.offset_right = 0
@@ -878,10 +1296,24 @@ func _sync_scale(force: bool) -> void:
 		g["top"].custom_minimum_size = Vector2(0, 1 if comp else 2)
 		g["bottom"].custom_minimum_size = Vector2(0, 1 if comp else 2)
 	_layout_settle()
+	_layout_level_select()
+	_layout_level_end()
 	for b in key_row.get_children():
 		if b is Button:
 			b.custom_minimum_size = Vector2(72, 36) if comp else Vector2(72, 44) * ui
 	rent_bar.custom_minimum_size.y = 8.0 * ui
+
+## 画布(1280×720)到窗口物理像素的缩放；字号下限由 ZaodianTheme.font_floor 统一给出。
+func _render_scale() -> float:
+	# 截图时窗口是 shot_size × 屏幕缩放，最终图像会缩回 shot_size；
+	# 字号下限按最终图像算，才能与真实小窗一致。
+	var px := Vector2(main.shot_size) if main != null and String(main.shot_path) != "" else Vector2(get_window().size)
+	return minf(px.x / W, px.y / H)
+
+
+func _font_floor() -> int:
+	return ZaodianTheme.font_floor(_render_scale())
+
 
 ## 收摊卡尺寸：高度上限 = 视口高度 − 上下边距（24×2），内容多时由滚动区承担。
 ## 底部动作区在滚动区之外，所以按钮不会被正文挤走。
@@ -904,21 +1336,22 @@ func _layout_settle() -> void:
 
 ## 紧凑模式：字号与行距按现有规则压小；卡片高度由 _layout_settle 按视口封顶。
 func _apply_settle_compact(comp: bool) -> void:
+	var floor := _font_floor()
 	var pairs := [[settle_title, 20], [settle_gross, 22], [settle_rent, 13], [settle_forecast, 13], [settle_hint, 15]]
 	for pair in pairs:
 		if comp:
-			pair[0].add_theme_font_size_override("font_size", pair[1])
+			pair[0].add_theme_font_size_override("font_size", maxi(floor, int(pair[1])))
 		else:
 			pair[0].remove_theme_font_size_override("font_size")
 	for row in settle_rows:
 		for k in ["label", "value"]:
 			if comp:
-				row[k].add_theme_font_size_override("font_size", 14)
+				row[k].add_theme_font_size_override("font_size", maxi(floor, 14))
 			else:
 				row[k].remove_theme_font_size_override("font_size")
 	for l in settle_logs:
 		if comp:
-			l.add_theme_font_size_override("font_size", 12)
+			l.add_theme_font_size_override("font_size", maxi(floor, 12))
 		else:
 			l.remove_theme_font_size_override("font_size")
 
@@ -935,6 +1368,8 @@ func refresh() -> void:
 	ledger.visible = show_ledger
 	hud.visible = show_ledger
 	settle.visible = phase == main.Phase.SETTLE
+	level_select.visible = phase == main.Phase.LEVEL_SELECT
+	level_end.visible = phase == main.Phase.LEVEL_END
 	var has_choice: bool = not main.choice.is_empty()
 	choice_layer.visible = has_choice
 	if show_ledger:
@@ -949,16 +1384,32 @@ func refresh() -> void:
 			_refresh_service()
 	if phase == main.Phase.SETTLE:
 		_refresh_settle()
+	if phase == main.Phase.LEVEL_SELECT:
+		_refresh_level_select()
+	if phase == main.Phase.LEVEL_END:
+		_refresh_level_end()
 	if has_choice:
 		_refresh_choice()
 
 func _refresh_hud() -> void:
 	hud_money.text = "手头 %s" % main._yuan(main.money)
-	hud_day.text = "第 %d 天 · %s" % [main.day, main.morning_event.get("name", "晴")]
+	if main.is_level_mode():
+		hud_day.text = "%s %s · 第 %d/%d 天 · %s" % [
+			main.level_id, main.level_title(), int(main.day), int(main.days_total()),
+			main.morning_event.get("name", "晴")]
+	else:
+		hud_day.text = "第 %d 天 · %s" % [main.day, main.morning_event.get("name", "晴")]
 
 func _refresh_header() -> void:
 	header_name.text = String(main.shop_name)
-	header_day.text = "第 %d 天" % main.day
+	if main.is_level_mode():
+		header_day.text = "第 %d/%d 天" % [int(main.day), int(main.days_total())]
+		header_goal.visible = true
+		header_goal.text = "本关目标：%s" % main.level_goal_text()
+		header_goal.add_theme_color_override("font_color", Palette.SEAL_TEXT)
+	else:
+		header_day.text = "第 %d 天" % main.day
+		header_goal.visible = false
 	var ev: Dictionary = main.morning_event
 	var eid := String(ev.get("id", "clear"))
 	var art_name: String = {"rain": "event.rain", "rival": "event.newstall", "cold": "event.cold"}.get(eid, "")
@@ -980,12 +1431,21 @@ func _refresh_prep() -> void:
 	forecast_label.visible = String(main.forecast_text) != ""
 	forecast_label.text = "预报：%s" % main.forecast_text
 	var show_guests: bool = int(main.day) == 2 and not main.guest_commitment_defs.is_empty()
+	if show_guests:
+		show_guests = false
+		for c in main.guest_commitment_defs:
+			if main.is_guest_enabled(String(c.get("guest_id", ""))):
+				show_guests = true
 	guest_box.visible = show_guests
 	if show_guests:
 		var can_more: bool = main.can_accept_more()
 		for entry in guest_rows:
 			var cid := String(entry["id"])
 			var c: Dictionary = main._guest_commitment(cid)
+			var enabled: bool = main.is_guest_enabled(String(c.get("guest_id", "")))
+			entry["row"].visible = enabled
+			if not enabled:
+				continue
 			var st := String(main.commitment_status(cid))
 			entry["offer"].text = String(c.get("body", ""))
 			var decided := st != ""
@@ -1015,6 +1475,7 @@ func _refresh_prep() -> void:
 		var b: Button = entry["button"]
 		b.text = String(cc.get("name", cid))
 		b.theme_type_variation = &"CommitSel" if sel else &"Compact"
+	commit_box.visible = main.is_commitments_enabled()
 	var cur: Dictionary = main._commitment()
 	commit_desc.text = ("%s → %s" % [main._commit_desc(cur), main._commit_reward_text(cur)]) if not cur.is_empty() else ""
 	commit_hint.text = String(cur.get("hint", "")) if not compact else ""
@@ -1043,10 +1504,14 @@ func _refresh_prep() -> void:
 		row["cost"].visible = not compact
 		if row["icon"] != null:
 			row["icon"].visible = not compact
-	var rent: int = maxi(0, main._b_fen("rent", 105.0) - int(main.rent_cut))
+	var rent: int = maxi(0, main.rent_total() - int(main.rent_cut))
 	var gap: int = maxi(0, rent - int(main.money))
-	rent_label.text = "房租 第 %d 天 %s" % [int(main.balance.get("days", 3)), main._yuan(rent)]
-	rent_gap.text = ("还差 %s" % main._yuan(gap)) if gap > 0 else "够了"
+	if main.rent_total() <= 0:
+		rent_label.text = "本关免房租"
+		rent_gap.text = "—"
+	else:
+		rent_label.text = "房租 第 %d 天 %s" % [int(main.days_total()), main._yuan(rent)]
+		rent_gap.text = ("还差 %s" % main._yuan(gap)) if gap > 0 else "够了"
 	rent_gap.add_theme_color_override("font_color", Palette.BAD if gap > 0 else Palette.GOOD)
 	rent_bar.value = 100.0 * minf(1.0, float(main.money) / float(maxi(1, rent)))
 	footer_hint.visible = not compact
@@ -1069,6 +1534,7 @@ func _refresh_service() -> void:
 	for entry in stock_tiles:
 		var id := String(entry["id"])
 		var n: int = main._can_make(id)
+		entry["tile"].visible = main._orderable_items().has(id)
 		entry["count"].text = "%d 份" % n
 		entry["count"].add_theme_color_override("font_color", Palette.BAD if n <= 0 else Palette.INK)
 		entry["tile"].add_theme_stylebox_override("panel", tile_style_low if n <= 1 else tile_style)
@@ -1118,15 +1584,17 @@ func _refresh_service() -> void:
 	svc_today.text = ("%d/%d" % [int(main.sold), int(main.target)]) if compact else ("今日 %d/%d" % [int(main.sold), int(main.target)])
 	svc_rep.text = ("%.1f" % float(main.rep)) if compact else ("口碑 %.1f" % float(main.rep))
 	svc_bar.value = 100.0 * float(main.sold) / float(maxi(1, int(main.target)))
-	var rent: int = maxi(0, main._b_fen("rent", 105.0) - int(main.rent_cut))
-	var days := int(main.balance.get("days", 3))
+	var rent: int = maxi(0, main.rent_total() - int(main.rent_cut))
+	var days := int(main.days_total())
 	var left := days - int(main.day)
-	if compact:
+	if main.rent_total() <= 0:
+		svc_rent.text = "本关免房租"
+	elif compact:
 		svc_rent.text = ("房租 %s · 还有%d天" % [main._yuan(rent), left]) if left > 0 else ("今天交房租 %s" % main._yuan(rent))
 	else:
 		svc_rent.text = ("房租 第%d天 %s（还有%d天）" % [days, main._yuan(rent), left]) if left > 0 else ("今天交房租 %s" % main._yuan(rent))
 	var c: Dictionary = main._commitment()
-	if not c.is_empty():
+	if not c.is_empty() and main.is_commitments_enabled():
 		var p: Dictionary = main._commit_progress(c)
 		var metric := String(p["metric"])
 		var tail := ""
@@ -1156,7 +1624,7 @@ func _refresh_settle() -> void:
 	var c: Dictionary = main._commitment()
 	var commit_row := "—"
 	var commit_ok := false
-	if not c.is_empty():
+	if not c.is_empty() and main.is_commitments_enabled():
 		var p: Dictionary = main._commit_progress(c)
 		commit_ok = bool(p["done"])
 		var reward: Dictionary = c.get("reward", {})
@@ -1195,6 +1663,9 @@ func _refresh_settle() -> void:
 		["街坊承诺", guest_row, Palette.INK_SOFT],
 		["手上", main._yuan(main.money), Palette.INK],
 	]
+	# 关卡关闭每日承诺时，整行不显示（避免「今日承诺 —」占位）。
+	if not main.is_commitments_enabled():
+		rows[4] = ["", "", Palette.INK_SOFT]
 	var ev_amt := int(main.morning_event.get("bonus", 0)) - int(main.morning_event.get("fee", 0))
 	if ev_amt != 0:
 		rows[6][1] = "%s（账外 %s）" % [main._yuan(main.money), main._signed(ev_amt)]
@@ -1218,13 +1689,16 @@ func _refresh_settle() -> void:
 			settle_logs[i].visible = true
 		else:
 			settle_logs[i].visible = false
-	var rent_now: int = maxi(0, main._b_fen("rent", 105.0) - int(main.rent_cut))
+	var rent_now: int = maxi(0, main.rent_total() - int(main.rent_cut))
 	var rent_gap: int = maxi(0, rent_now - int(main.money))
-	settle_rent.text = ("房租 %s：还差 %s" % [main._yuan(rent_now), main._yuan(rent_gap)]) if rent_gap > 0 else ("房租 %s：够了" % main._yuan(rent_now))
+	if main.rent_total() <= 0:
+		settle_rent.text = "本关免房租"
+	else:
+		settle_rent.text = ("房租 %s：还差 %s" % [main._yuan(rent_now), main._yuan(rent_gap)]) if rent_gap > 0 else ("房租 %s：够了" % main._yuan(rent_now))
 	settle_rent.add_theme_color_override("font_color", Palette.SEAL_TEXT if rent_gap > 0 else Palette.GOOD)
 	settle_forecast.visible = String(main.forecast_text) != ""
 	settle_forecast.text = "明日预报：%s" % main.forecast_text
-	var next_label := "下一天" if int(main.day) < int(main.balance.get("days", 3)) else "交房租"
+	var next_label := "下一天" if int(main.day) < int(main.days_total()) else ("本关结算" if main.is_level_mode() else "交房租")
 	settle_hint.text = "回车 → " + next_label
 	settle_button.text = next_label
 	stamp.visible = true

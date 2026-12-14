@@ -179,20 +179,29 @@ static func _flat(bg: Color) -> StyleBoxFlat:
 	return s
 
 ## 窗口变化时只改字号（§3.2.1）。像素字只落在 12/24/36。
-static func apply_scale(t: Theme, ui: float) -> void:
-	t.set_font_size(&"font_size", F_BODY, roundi(20.0 * ui))
-	t.set_font_size(&"font_size", F_BODY_STRONG, roundi(20.0 * ui))
-	t.set_font_size(&"font_size", F_SUB, roundi(18.0 * ui))
-	t.set_font_size(&"font_size", F_ITEM, roundi(24.0 * ui))
-	t.set_font_size(&"font_size", F_BIG, roundi(40.0 * ui))
-	t.set_font_size(&"font_size", F_HUD_BIG, roundi(26.0 * ui))
-	t.set_font_size(&"font_size", F_HUD_SUB, roundi(20.0 * ui))
-	t.set_font_size(&"font_size", F_MICRO, maxi(16, roundi(16.0 * ui)))
+## render_scale = 画布(1280×720)到窗口物理像素的缩放；字号下限 = ceil(9 / render_scale)，
+## 保证 640×360 窗口里最小号文案仍有约 8–9px，而不放大整体布局。
+const MIN_FONT_PX := 9.0
+
+static func font_floor(render_scale: float) -> int:
+	return int(ceil(MIN_FONT_PX / maxf(render_scale, 0.01)))
+
+static func apply_scale(t: Theme, ui: float, render_scale: float = 1.0) -> void:
+	var floor := font_floor(render_scale)
+	t.set_font_size(&"font_size", F_BODY, maxi(floor, roundi(20.0 * ui)))
+	t.set_font_size(&"font_size", F_BODY_STRONG, maxi(floor, roundi(20.0 * ui)))
+	t.set_font_size(&"font_size", F_SUB, maxi(floor, roundi(18.0 * ui)))
+	t.set_font_size(&"font_size", F_ITEM, maxi(floor, roundi(24.0 * ui)))
+	t.set_font_size(&"font_size", F_BIG, maxi(floor, roundi(40.0 * ui)))
+	t.set_font_size(&"font_size", F_HUD_BIG, maxi(floor, roundi(26.0 * ui)))
+	t.set_font_size(&"font_size", F_HUD_SUB, maxi(floor, roundi(20.0 * ui)))
+	t.set_font_size(&"font_size", F_MICRO, maxi(floor, maxi(16, roundi(16.0 * ui))))
 	var px := 12 * clampi(roundi(24.0 * ui / 12.0), 1, 3)
+	px = maxi(px, 12 * maxi(1, int(ceil(float(floor) / 12.0))))
 	t.set_font_size(&"font_size", F_TITLE, px)
 	t.set_font_size(&"font_size", F_PIXEL, px)
 	for name in [&"Primary", &"Secondary", &"KeyCap"]:
-		t.set_font_size(&"font_size", name, roundi(20.0 * ui))
-	t.set_font_size(&"font_size", &"Compact", maxi(14, roundi(16.0 * ui)))
-	t.set_font_size(&"font_size", &"CompactPrimary", maxi(14, roundi(16.0 * ui)))
-	t.set_font_size(&"font_size", &"CommitSel", maxi(14, roundi(16.0 * ui)))
+		t.set_font_size(&"font_size", name, maxi(floor, roundi(20.0 * ui)))
+	t.set_font_size(&"font_size", &"Compact", maxi(floor, maxi(14, roundi(16.0 * ui))))
+	t.set_font_size(&"font_size", &"CompactPrimary", maxi(floor, maxi(14, roundi(16.0 * ui))))
+	t.set_font_size(&"font_size", &"CommitSel", maxi(floor, maxi(14, roundi(16.0 * ui))))

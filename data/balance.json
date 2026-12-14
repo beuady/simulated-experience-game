@@ -13,7 +13,7 @@
   "max_stock": 30,
   "customers": 12,
   "gap": 2.0,
-  "patience": 12.0,
+  "patience": 14.0,
   "goal": 10,
   "rain_demand": 0.7,
   "price_shock": 0.2,

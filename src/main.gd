@@ -11,8 +11,13 @@ extends Node2D
 ##   --state=<名>      prep|service|settle|choice|zhou|ending，直接摆到某个界面
 ##   --shot=<path>     渲染两帧后保存 PNG 并退出；常与 --state= 配合
 ##   --winsize=WxH     窗口尺寸
+##   --level=<id>      直接开始某一关（1-1/1-2/1-3），走 v3 关卡模式
+##   --legacy          忽略 content.json 的 chapters，回退旧版 3 天单局
+##   --save=<path>     覆盖存档路径（默认 user://zaodian_save.json）
+##   --demo-progress   截图/调试：伪造 1-1、1-2 已通关的进度（不写盘）
+##   --state=level_select|level_end|level_fail  关卡选择页 / 关末结算证据
 
-enum Phase { TITLE, PREP, SERVICE, SETTLE, ENDING }
+enum Phase { TITLE, PREP, SERVICE, SETTLE, ENDING, LEVEL_SELECT, LEVEL_END }
 
 const W := 1280.0
 const H := 720.0
@@ -142,6 +147,43 @@ var pending_event_id := ""              # 昨天收摊时抽定的今天事件
 var commitments_done := 0               # 街坊承诺兑现的"承诺日"数
 var commitments_broken := 0
 
+# ---- 关卡框架（v3.0 M1） -------------------------------------------------------------------
+var levels: Array = []                  # 按 index 排序的实际关卡配置
+var level_by_id: Dictionary = {}
+var level_order: Array[String] = []     # 章节内关卡 id 顺序
+var chapter_id := ""
+var chapter_title := ""
+var chapter_planned_levels := 6
+var carryover_cfg: Dictionary = {}
+var level_id := ""                      # 非空即关卡模式
+var level_cfg: Dictionary = {}
+var level_errors: Array = []
+var level_days_done := 0
+var level_day_stockouts: Array = []
+var level_day_events: Array = []
+var level_day_rep: Array = []
+var level_guest_served: Dictionary = {}
+var level_daily_commit_done := 0
+var level_result: Dictionary = {}
+var level_bankrupt := false
+var level_start_cash := 0
+var level_start_rep := 0.0
+var level_relations: Dictionary = {}
+var campaign: Dictionary = {}
+var level_records: Dictionary = {}
+var unlocked_levels: Array = []
+var current_level_id := ""
+var save_path := "user://zaodian_save.json"
+var save_enabled := true
+var save_manager: SaveManager
+var level_select_index := 0
+var legacy_mode := false
+var demo_progress := false
+var level_arg := ""
+var familiar_guests: Dictionary = {}     # gid -> true，本关首次光顾给熟客回馈
+var familiar_bonus_used: Dictionary = {}
+var familiar_tip_today := 0.0
+
 # 旧字段名保留为属性：UI 与 econ_sim 继续读写 egg_price 等，实际存 prices。
 var egg_price: int:
 	get:
@@ -176,7 +218,7 @@ var double_meat_price: int:
 # --shot=<path>     渲染若干帧后保存 PNG 并退出（配合 --state= 截图）
 const DEFAULT_BALANCE_PATH := "res://data/balance.json"
 const DEFAULT_CONTENT_PATH := "res://data/content.json"
-const CONTENT_SCHEMA_VERSION := 1
+const CONTENT_SCHEMA_VERSION := 2
 const SHOT_SIZE := Vector2i(1280, 720)
 
 var balance_path := DEFAULT_BALANCE_PATH
@@ -197,6 +239,11 @@ func _ready() -> void:
 		get_tree().quit(1)
 		return
 	_load_content()
+	if not level_errors.is_empty():
+		push_error("[level] 关卡配置有错误，停止启动（见上方逐条错误）。")
+		get_tree().quit(1)
+		return
+	_init_save_and_campaign()
 	_load_item_icons()
 	font = SystemFont.new()
 	font.font_names = PackedStringArray(["PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC"])
@@ -230,6 +277,16 @@ func _apply_launch_args(args: PackedStringArray) -> void:
 				shot_size = Vector2i(int(wh2[0]), int(wh2[1]))
 		elif a.begins_with("--content="):
 			content_path = a.substr(10).strip_edges()
+		elif a.begins_with("--save="):
+			save_path = a.substr(7).strip_edges()
+		elif a.begins_with("--level="):
+			level_arg = a.substr(8).strip_edges()
+		elif a == "--legacy":
+			legacy_mode = true
+		elif a == "--demo-progress":
+			demo_progress = true
+	if save_path == "":
+		save_path = "user://zaodian_save.json"
 	if balance_path == "":
 		balance_path = DEFAULT_BALANCE_PATH
 	if content_path == "":
@@ -295,24 +352,33 @@ func _load_content() -> void:
 		push_warning("[content] 找不到 %s，使用代码内默认内容" % path)
 	else:
 		var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
-		if parsed is Dictionary and int(parsed.get("schema_version", 0)) == CONTENT_SCHEMA_VERSION:
+		var sv := int(parsed.get("schema_version", 0)) if parsed is Dictionary else 0
+		if parsed is Dictionary and (sv == 1 or sv == CONTENT_SCHEMA_VERSION):
 			chosen = _merge_content(defaults, parsed)
-			print("[content] %s · 品项 %d · 事件 %d · 每日承诺 %d" % [
-				path, chosen["items"].size(), chosen["events"].size(),
-				chosen["daily_commitments"].size()])
+			print("[content] %s · schema %d · 品项 %d · 事件 %d · 每日承诺 %d · 关卡 %d" % [
+				path, sv, chosen["items"].size(), chosen["events"].size(),
+				chosen["daily_commitments"].size(), _chapter_level_count(chosen)])
 		else:
 			push_warning("[content] 解析失败或 schema_version 不支持，使用代码内默认内容")
 	_apply_content(chosen)
 
 func _merge_content(defaults: Dictionary, parsed: Dictionary) -> Dictionary:
 	var out: Dictionary = defaults.duplicate(true)
-	for key in ["items", "events", "daily_commitments", "guests", "guest_commitments"]:
+	for key in ["items", "events", "daily_commitments", "guests", "guest_commitments", "chapters"]:
 		if parsed.has(key) and parsed[key] is Array and not (parsed[key] as Array).is_empty():
 			out[key] = parsed[key]
-	for key in ["event_pools", "forecast", "steamer"]:
+	for key in ["event_pools", "forecast", "steamer", "carryover"]:
 		if parsed.has(key) and parsed[key] is Dictionary:
 			out[key] = parsed[key]
 	return out
+
+
+func _chapter_level_count(c: Dictionary) -> int:
+	var chapters = c.get("chapters", [])
+	if not (chapters is Array) or (chapters as Array).is_empty():
+		return 0
+	var lv = chapters[0].get("levels", []) if chapters[0] is Dictionary else []
+	return lv.size() if lv is Array else 0
 
 func _valid_item(it) -> bool:
 	if not (it is Dictionary):
@@ -343,10 +409,54 @@ func _apply_content(c: Dictionary) -> void:
 			continue
 		item_by_id[id] = it
 		item_ids.append(id)
-	guest_defs = c.get("guests", []) if c.get("guests", []) is Array else []
+	# level_only 街坊（M2 的小陈等）只在关卡 enabled_guests 里出现，旧单局不受影响。
+	guest_defs = []
+	for g in (c.get("guests", []) if c.get("guests", []) is Array else []):
+		if g is Dictionary and not bool(g.get("level_only", false)):
+			guest_defs.append(g)
 	guest_commitment_defs = c.get("guest_commitments", []) if c.get("guest_commitments", []) is Array else []
 	forecast_cfg = c.get("forecast", {}) if c.get("forecast", {}) is Dictionary else {}
 	steamer_cfg = c.get("steamer", {}) if c.get("steamer", {}) is Dictionary else {}
+	carryover_cfg = c.get("carryover", {}) if c.get("carryover", {}) is Dictionary else {}
+	_apply_chapters(c.get("chapters", []) if c.get("chapters", []) is Array else [])
+
+
+## 解析 chapters（M1 只支持第一章）；逐关校验目标类型，未知类型在启动时即报错。
+func _apply_chapters(chapters: Array) -> void:
+	levels = []
+	level_by_id = {}
+	level_order = []
+	level_errors = []
+	chapter_id = ""
+	chapter_title = ""
+	chapter_planned_levels = 6
+	if legacy_mode or chapters.is_empty():
+		return
+	var ch = chapters[0]
+	if not (ch is Dictionary):
+		level_errors.append("[level] chapters[0] 不是对象")
+		return
+	chapter_id = String(ch.get("id", ""))
+	chapter_title = String(ch.get("title", ""))
+	chapter_planned_levels = maxi(1, int(ch.get("planned_levels", 6)))
+	for lv in ch.get("levels", []):
+		if not (lv is Dictionary):
+			level_errors.append("[level] %s.levels 含非对象项" % chapter_id)
+			continue
+		var lid := String(lv.get("id", ""))
+		if lid == "" or level_by_id.has(lid):
+			level_errors.append("[level] 关卡 id 为空或重复：%s" % lid)
+			continue
+		for err in LevelGoals.validate_level(lv):
+			level_errors.append(err)
+		levels.append(lv)
+		level_by_id[lid] = lv
+		level_order.append(lid)
+	levels.sort_custom(func(a, b): return int(a.get("index", 0)) < int(b.get("index", 0)))
+	level_order.sort_custom(func(a, b): return int(level_by_id[a].get("index", 0)) < int(level_by_id[b].get("index", 0)))
+	if not level_errors.is_empty():
+		for e in level_errors:
+			push_error("[level] %s" % e)
 
 func _load_tex(path: String):
 	if ResourceLoader.exists(path):
@@ -407,7 +517,9 @@ func _menu_weights() -> Dictionary:
 		var id := String(it["id"])
 		if not orderable.has(id):
 			continue
-		if day < int(it.get("available_from_day", 1)):
+		# 关卡模式严格按 unlocked_items 过滤，忽略全局 available_from_day；
+		# 旧单局 --legacy 仍按 available_from_day 生效。
+		if level_cfg.is_empty() and day < int(it.get("available_from_day", 1)):
 			continue
 		var base := maxf(0.0, float(it.get("menu_weight", 0.0)))
 		var bias := float(morning_event.get("%s_bias" % id, 1.0))
@@ -543,6 +655,8 @@ func _default_content() -> Dictionary:
 	}
 
 func _apply_state_args(args: PackedStringArray) -> void:
+	if level_arg != "":
+		start_level(level_arg)
 	for a in args:
 		if a.begins_with("--winsize="):
 			var wh := a.substr(10).split("x")
@@ -586,6 +700,16 @@ func _apply_state_args(args: PackedStringArray) -> void:
 			phase = Phase.PREP
 			_open_shop()
 			phase = Phase.SETTLE
+		elif a == "--state=level_select":
+			open_level_select()
+		elif a == "--state=level_end":
+			if level_cfg.is_empty():
+				start_level(current_level_id if current_level_id != "" else level_order[0])
+			_debug_level_end("cleared")
+		elif a == "--state=level_fail":
+			if level_cfg.is_empty():
+				start_level(current_level_id if current_level_id != "" else level_order[0])
+			_debug_level_end("failed")
 		elif a == "--state=ending" or a == "--state=ending_good":
 			_debug_ending("keep_promise")
 		elif a.begins_with("--state=ending_"):
@@ -673,6 +797,53 @@ func _debug_ending(id: String) -> void:
 		commit_log.append({"day": 2, "kind": "accept", "guest": "工地老周", "label": "答应，每天留 5 份"})
 		commit_log.append({"day": 3, "kind": "breach", "guest": "工地老周", "text": "老周只拿到 2/5 份，脸色不太好。"})
 	_finish()
+
+## 调试/截图：把一关摆成通关或失败的现场，走真实 _finish_level 判定。
+func _debug_level_end(outcome: String) -> void:
+	if level_cfg.is_empty():
+		return
+	day = days_total()
+	protection = 0
+	rent_cut = 0
+	daily_commitment_done = false
+	level_days_done = days_total()
+	level_day_stockouts = []
+	level_day_events = []
+	level_day_rep = []
+	accepted = []
+	commit_log = []
+	level_bankrupt = false
+	for d in range(days_total()):
+		var pool := _event_pool(d + 1)
+		level_day_events.append(String(pool[0]))
+	if outcome == "failed":
+		money = 800
+		rep = 2.4
+		run_sold = 6
+		run_income = 4200
+		run_cost = 3800
+		level_day_stockouts = [4, 6, 3]
+		level_day_rep = [2.6, 2.5, 2.4]
+	else:
+		money = 9000
+		rep = 3.5
+		run_sold = 40
+		run_income = 62000
+		run_cost = 25000
+		level_day_stockouts = [0, 1, 0]
+		level_day_rep = [3.0, 3.2, 3.5]
+		if level_id == "1-2":
+			accepted = [{"id": "wang_keep_egg", "guest_id": "wang", "accepted_day": 2,
+				"days_done": 2, "days_broken": 0}]
+		elif level_id == "1-3":
+			accepted = [
+				{"id": "wang_keep_egg", "guest_id": "wang", "accepted_day": 2,
+					"days_done": 2, "days_broken": 0},
+				{"id": "student_exam_discount", "guest_id": "student", "accepted_day": 2,
+					"days_done": 1, "days_broken": 0},
+			]
+	_finish_level()
+
 
 func _force_shot_window() -> void:
 	if winsize_given:
@@ -787,25 +958,26 @@ func _sfx(name: String) -> void:
 	p.play()
 
 func _b(key: String, def: float) -> float:
+	# 关卡 balance_overrides 优先（1-1/1-2/1-3 的客流等）；旧单局不受影响。
+	if not level_cfg.is_empty():
+		var ov = level_cfg.get("balance_overrides", {})
+		if ov is Dictionary and ov.has(key):
+			return float(ov[key])
 	return float(balance.get(key, def))
 
 func _b_fen(key: String, def: float) -> int:
 	return int(round(_b(key, def) * 100.0))
 
-func reset_run() -> void:
-	rng.seed = run_seed
+## 清空一局的全部运行时状态（不动 money/rep/价格/关卡进度/存档）。
+## reset_run()（旧单局）与 start_level()（关卡）共用。
+func _reset_runtime_state() -> void:
 	day = 1
-	money = _b_fen("start_money", 45.0)
-	shop_name = String(balance.get("shop_name", "早点"))
-	_reset_prices()
-	stock_egg = int(balance.get("start_stock_egg", 8))
-	stock_meat = int(balance.get("start_stock_meat", 6))
-	rep = _b("rep_start", 2.5)
 	queue = []
 	arrivals = []
 	day_lines = []
 	story_log = []
 	memory_gift = false
+	ending = ""
 	ending_title = ""
 	ending_para = ""
 	ending_identity = ""
@@ -838,7 +1010,6 @@ func reset_run() -> void:
 	sprite_seq = 0
 	protection = 0
 	rent_paid = false
-	ending = ""
 	flash = ""
 	flash_t = 0.0
 	windows_lit = 0
@@ -854,9 +1025,638 @@ func reset_run() -> void:
 	sold_by_item = {}
 	for id in item_ids:
 		sold_by_item[id] = 0
+	level_days_done = 0
+	level_day_stockouts = []
+	level_day_events = []
+	level_day_rep = []
+	level_guest_served = {}
+	level_daily_commit_done = 0
+	level_bankrupt = false
+	level_result = {}
+	familiar_guests = {}
+	familiar_bonus_used = {}
+	familiar_tip_today = 0.0
+
+## 旧版 3 天单局（无 chapters 时的回退，也是 --state 调试用）。
+func reset_run() -> void:
+	level_id = ""
+	level_cfg = {}
+	_reset_runtime_state()
+	rng.seed = run_seed
+	money = _b_fen("start_money", 45.0)
+	shop_name = String(balance.get("shop_name", "早点"))
+	_reset_prices()
+	stock_egg = int(balance.get("start_stock_egg", 8))
+	stock_meat = int(balance.get("start_stock_meat", 6))
+	rep = _b("rep_start", 2.5)
 	_prepare_day()
 	phase = Phase.TITLE
 	_sync_ui()
+
+# ---- 关卡框架（v3.0 M1） -------------------------------------------------------------------
+
+func has_levels() -> bool:
+	return not levels.is_empty()
+
+
+func is_level_mode() -> bool:
+	return not level_cfg.is_empty()
+
+
+func level_title() -> String:
+	return String(level_cfg.get("title", level_id))
+
+
+func days_total() -> int:
+	if not level_cfg.is_empty():
+		return maxi(1, int(level_cfg.get("days", 3)))
+	return maxi(1, int(balance.get("days", 3)))
+
+
+func rent_total() -> int:
+	if not level_cfg.is_empty():
+		return maxi(0, int(level_cfg.get("rent", 0)))
+	return maxi(0, _b_fen("rent", 105.0))
+
+
+func is_commitments_enabled() -> bool:
+	if not level_cfg.is_empty():
+		return bool(level_cfg.get("enable_daily_commitments", false))
+	return true
+
+
+## 读档 → 关卡进度（M1 即落本地文件，M2 地图直接复用同一结构）。
+func _init_save_and_campaign() -> void:
+	save_manager = SaveManager.new()
+	if levels.is_empty():
+		return
+	var rep_start := _b("rep_start", 2.5)
+	var st: Dictionary = save_manager.load_state(save_path, rep_start)
+	campaign = st.get("campaign_state", {})
+	level_records = st.get("level_records", {})
+	unlocked_levels = st.get("unlocked_levels", [])
+	current_level_id = String(st.get("current_level_id", ""))
+	if demo_progress:
+		_apply_demo_progress()
+	if unlocked_levels.is_empty():
+		unlocked_levels = [level_order[0]]
+	if current_level_id == "" or not level_by_id.has(current_level_id):
+		current_level_id = _first_uncleared_or_last()
+	if not unlocked_levels.has(current_level_id):
+		unlocked_levels.append(current_level_id)
+	if not campaign.has("last_end_cash"):
+		campaign["last_end_cash"] = 0
+	if not campaign.has("rep"):
+		campaign["rep"] = rep_start
+	if not (campaign.get("guest_relations", {}) is Dictionary):
+		campaign["guest_relations"] = {}
+	print("[level] 存档 %s · 解锁 %d 关 · 当前 %s · 已通关 %d" % [
+		save_path, unlocked_levels.size(), current_level_id, _cleared_count()])
+
+
+func _apply_demo_progress() -> void:
+	unlocked_levels = ["1-1", "1-2", "1-3"]
+	current_level_id = "1-3" if level_by_id.has("1-3") else level_order[level_order.size() - 1]
+	campaign = {
+		"last_end_cash": 4200,
+		"rep": 3.1,
+		"guest_relations": {
+			"wang": {"status": "fulfilled", "fulfilled_count": 1, "broken_count": 0},
+		},
+	}
+	var recs := {
+		"1-1": {"cleared": true, "best_stamps": 3, "best_cash": 7800,
+			"pre_snapshot": {"cash": 4500, "rep": 2.5, "guest_relations": {}}},
+		"1-2": {"cleared": true, "best_stamps": 2, "best_cash": 5000,
+			"pre_snapshot": {"cash": 5500, "rep": 2.8, "guest_relations": {}}},
+	}
+	level_records = {}
+	for lid in recs:
+		if level_by_id.has(lid):
+			level_records[lid] = recs[lid]
+
+
+func _first_uncleared_or_last() -> String:
+	for lid in level_order:
+		var rec: Dictionary = level_records.get(lid, {})
+		if not bool(rec.get("cleared", false)):
+			return lid
+	return level_order[level_order.size() - 1]
+
+
+func _cleared_count() -> int:
+	var n := 0
+	for lid in level_order:
+		if bool(level_records.get(lid, {}).get("cleared", false)):
+			n += 1
+	return n
+
+
+func _total_stamps() -> int:
+	var n := 0
+	for lid in level_order:
+		n += int(level_records.get(lid, {}).get("best_stamps", 0))
+	return n
+
+
+func _save_campaign() -> void:
+	if not save_enabled or levels.is_empty():
+		return
+	if save_manager == null:
+		save_manager = SaveManager.new()
+	var state := {
+		"save_version": 1,
+		"updated_at": "",
+		"current_chapter": chapter_id,
+		"current_level_id": current_level_id,
+		"unlocked_levels": unlocked_levels,
+		"campaign_state": campaign,
+		"level_records": level_records,
+	}
+	var err: int = save_manager.save_state(save_path, state)
+	if err != OK:
+		push_warning("[save] 写档失败：%s（错误 %d）" % [save_path, err])
+
+
+# ---- 关卡选择（M1 精简列表） ---------------------------------------------------------------
+
+func level_menu_items() -> Array:
+	var out: Array = []
+	var n := maxi(chapter_planned_levels, levels.size())
+	for i in range(n):
+		var id := "%d-%d" % [1, i + 1]
+		var cfg: Dictionary = level_by_id.get(id, {})
+		var rec: Dictionary = level_records.get(id, {})
+		var real := not cfg.is_empty()
+		out.append({
+			"index": i,
+			"id": id,
+			"real": real,
+			"placeholder": not real,
+			"title": String(cfg.get("title", "敬请期待")),
+			"subtitle": String(cfg.get("subtitle", "这一关还在写账本（M2 开放）")),
+			"tag": String(cfg.get("new_element_tag", "")),
+			"goal": _goal_label_summary(cfg),
+			"locked": (not real) or not unlocked_levels.has(id),
+			"cleared": bool(rec.get("cleared", false)),
+			"stamps": int(rec.get("best_stamps", 0)),
+			"is_current": id == current_level_id,
+		})
+	return out
+
+
+func _goal_label_summary(cfg: Dictionary) -> String:
+	var parts: Array = []
+	for g in cfg.get("primary_goals", []):
+		parts.append(String(g.get("label", g.get("type", ""))))
+	return " · ".join(parts)
+
+
+func level_preview(i: int) -> String:
+	var items := level_menu_items()
+	if i < 0 or i >= items.size():
+		return ""
+	var it: Dictionary = items[i]
+	if not bool(it["real"]):
+		return "这一关还在写账本（M2 开放）。"
+	var cfg: Dictionary = level_by_id[String(it["id"])]
+	var rec: Dictionary = level_records.get(String(it["id"]), {})
+	var cash := 0
+	var r := _b("rep_start", 2.5)
+	if rec.has("pre_snapshot") and rec["pre_snapshot"] is Dictionary:
+		cash = int(rec["pre_snapshot"].get("cash", 0))
+		r = float(rec["pre_snapshot"].get("rep", r))
+	else:
+		cash = LevelGoals.carryover_cash(cfg, int(campaign.get("last_end_cash", 0)), carryover_cfg)
+		r = clampf(float(campaign.get("rep", r)),
+			float(carryover_cfg.get("rep_min", 1.8)), float(carryover_cfg.get("rep_max", 4.8)))
+	var ratio := int(round(float(carryover_cfg.get("cash_ratio", 0.30)) * 100.0))
+	return "本关目标：%s\n开局资金 %s（含 %d%% 结转）· 继承口碑 %.1f · 熟客 %d 位" % [
+		_goal_label_summary(cfg), _yuan(cash), ratio, r, _familiar_count()]
+
+
+func _familiar_count() -> int:
+	var n := 0
+	var rel: Dictionary = campaign.get("guest_relations", {}) if campaign.get("guest_relations", {}) is Dictionary else {}
+	for gid in rel:
+		if rel[gid] is Dictionary and int(rel[gid].get("fulfilled_count", 0)) > 0:
+			n += 1
+	return n
+
+
+func _index_of_level(id: String) -> int:
+	var items := level_menu_items()
+	for i in range(items.size()):
+		if String(items[i]["id"]) == id:
+			return i
+	return -1
+
+
+func _first_unlocked_index() -> int:
+	var items := level_menu_items()
+	for i in range(items.size()):
+		if bool(items[i]["real"]) and not bool(items[i]["locked"]):
+			return i
+	return -1
+
+
+func open_level_select() -> void:
+	if levels.is_empty():
+		_to_prep()
+		return
+	phase = Phase.LEVEL_SELECT
+	level_select_index = _index_of_level(current_level_id)
+	if level_select_index < 0:
+		level_select_index = _first_unlocked_index()
+	_sync_ui()
+
+
+func select_level(i: int) -> void:
+	var items := level_menu_items()
+	if i < 0 or i >= items.size():
+		return
+	if bool(items[i]["locked"]):
+		return
+	level_select_index = i
+	_sync_ui()
+
+
+## 上下移动选择（跳过锁住/占位关卡）。
+func move_level_select(dir: int) -> void:
+	var items := level_menu_items()
+	if items.is_empty():
+		return
+	var i := level_select_index
+	for _step in range(items.size()):
+		i = (i + dir + items.size()) % items.size()
+		if bool(items[i]["real"]) and not bool(items[i]["locked"]):
+			level_select_index = i
+			_sync_ui()
+			return
+
+
+func start_selected_level() -> void:
+	var items := level_menu_items()
+	if level_select_index < 0 or level_select_index >= items.size():
+		return
+	var it: Dictionary = items[level_select_index]
+	if bool(it["placeholder"]) or bool(it["locked"]):
+		return
+	start_level(String(it["id"]))
+
+
+func back_to_title() -> void:
+	phase = Phase.TITLE
+	_sync_ui()
+
+
+func retry_level() -> void:
+	if level_id != "":
+		start_level(level_id)
+	else:
+		open_level_select()
+
+
+func enter_next_level() -> void:
+	var nid := String(level_result.get("next_level", ""))
+	if nid != "" and level_by_id.has(nid):
+		start_level(nid)
+	else:
+		open_level_select()
+
+
+func _next_level_id(id: String) -> String:
+	var idx := level_order.find(id)
+	if idx >= 0 and idx + 1 < level_order.size():
+		return level_order[idx + 1]
+	for nid in level_cfg.get("unlocks_next", []):
+		if level_by_id.has(String(nid)):
+			return String(nid)
+	return ""
+
+
+# ---- 关卡开始 / 快照 / 结束 -----------------------------------------------------------------
+
+## 开始一关。opts:
+##   snapshot: 指定关前快照（重试）
+##   campaign: 指定结转来源（econ_sim 串联用）
+##   sim:      true 时不写存档、不改存档进度
+func start_level(id: String, opts: Dictionary = {}) -> bool:
+	var cfg: Dictionary = level_by_id.get(id, {})
+	if cfg.is_empty():
+		push_error("[level] 未知关卡：%s" % id)
+		return false
+	if not level_errors.is_empty():
+		push_error("[level] 关卡配置有误，拒绝开始：%s" % id)
+		return false
+	var sim := bool(opts.get("sim", false))
+	if campaign.is_empty():
+		campaign = {"last_end_cash": 0, "rep": _b("rep_start", 2.5), "guest_relations": {}}
+	if current_level_id == "":
+		current_level_id = id
+	_reset_runtime_state()
+	level_id = id
+	level_cfg = cfg
+	rng.seed = run_seed
+	shop_name = String(balance.get("shop_name", "早点"))
+	_reset_prices()
+	stock_egg = int(balance.get("start_stock_egg", 8))
+	stock_meat = int(balance.get("start_stock_meat", 6))
+	var rec: Dictionary = level_records.get(id, {})
+	var snap: Dictionary = {}
+	if opts.has("snapshot") and opts["snapshot"] is Dictionary:
+		snap = (opts["snapshot"] as Dictionary).duplicate(true)
+	elif rec.has("pre_snapshot") and rec["pre_snapshot"] is Dictionary:
+		snap = (rec["pre_snapshot"] as Dictionary).duplicate(true)
+	else:
+		snap = _compute_start_snapshot(cfg, opts)
+	level_start_cash = int(snap.get("cash", 0))
+	level_start_rep = float(snap.get("rep", _b("rep_start", 2.5)))
+	level_relations = (snap["guest_relations"] as Dictionary).duplicate(true) if snap.get("guest_relations", {}) is Dictionary else {}
+	money = level_start_cash
+	rep = clampf(level_start_rep,
+		float(carryover_cfg.get("rep_min", 1.8)), float(carryover_cfg.get("rep_max", 4.8)))
+	# 关前快照：首次进入/推关进入时冻结；重试与重玩都从这里恢复，绝不因上一把赔光而变成死局。
+	if not sim and not rec.has("pre_snapshot"):
+		rec["pre_snapshot"] = snap
+		rec["cleared"] = bool(rec.get("cleared", false))
+		rec["best_stamps"] = int(rec.get("best_stamps", 0))
+		rec["best_cash"] = int(rec.get("best_cash", 0))
+		level_records[id] = rec
+	_setup_familiar_guests()
+	_prepare_day()
+	phase = Phase.PREP
+	if not sim:
+		if not unlocked_levels.has(id):
+			unlocked_levels.append(id)
+		_save_campaign()
+	if not sim:
+		var from_snap := rec.has("pre_snapshot") and not opts.has("snapshot")
+		print("[level] %s %s · 开局 %s · 口碑 %.1f · %s" % [
+			id, String(cfg.get("title", "")), _yuan(money), rep,
+			"关前快照" if from_snap else "按结转公式"])
+	_sync_ui()
+	return true
+
+
+func _compute_start_snapshot(cfg: Dictionary, opts: Dictionary) -> Dictionary:
+	var prev_cash := 0
+	var prev_rep := _b("rep_start", 2.5)
+	var relations: Dictionary = {}
+	var cp = opts.get("campaign", {})
+	if cp is Dictionary and not cp.is_empty():
+		prev_cash = int(cp.get("last_end_cash", 0))
+		prev_rep = float(cp.get("rep", prev_rep))
+		if cp.get("guest_relations", {}) is Dictionary:
+			relations = cp["guest_relations"]
+	elif not campaign.is_empty():
+		prev_cash = int(campaign.get("last_end_cash", 0))
+		prev_rep = float(campaign.get("rep", prev_rep))
+		if campaign.get("guest_relations", {}) is Dictionary:
+			relations = campaign["guest_relations"]
+	return {
+		"cash": LevelGoals.carryover_cash(cfg, prev_cash, carryover_cfg),
+		"rep": clampf(prev_rep,
+			float(carryover_cfg.get("rep_min", 1.8)), float(carryover_cfg.get("rep_max", 4.8))),
+		"guest_relations": relations.duplicate(true),
+	}
+
+
+## 已兑现过的街坊再见面：开场问候 + 本关首次光顾的熟客回馈（可配）。
+func _setup_familiar_guests() -> void:
+	familiar_guests = {}
+	familiar_bonus_used = {}
+	familiar_tip_today = 0.0
+	if not bool(carryover_cfg.get("keep_guest_relations", true)):
+		return
+	for g in _active_guest_defs():
+		var gid := String(g.get("id", ""))
+		var rel = level_relations.get(gid, {})
+		if rel is Dictionary and int(rel.get("fulfilled_count", 0)) > 0:
+			familiar_guests[gid] = true
+	if familiar_guests.is_empty():
+		return
+	var names: Array = []
+	for gid in familiar_guests:
+		names.append(String(_guest_def(String(gid)).get("name", gid)))
+	story_log.append("第1天：账本上还记着%s的情。" % "、".join(names))
+
+
+func _guest_appears(gid: String, d: int) -> bool:
+	var g := _guest_def(gid)
+	if g.is_empty():
+		return false
+	var appear: Dictionary = g.get("appear", {})
+	var days: Array = appear.get("days", [])
+	return days.has(d) or int(appear.get("day", 0)) == d
+
+
+# ---- 目标判定与关末结算 -----------------------------------------------------------------------
+
+func _nostock_days() -> int:
+	var n := 0
+	for x in level_day_stockouts:
+		if int(x) == 0:
+			n += 1
+	return n
+
+
+func _nostock_streak() -> int:
+	var best := 0
+	var cur := 0
+	for x in level_day_stockouts:
+		if int(x) == 0:
+			cur += 1
+			best = maxi(best, cur)
+		else:
+			cur = 0
+	return best
+
+
+func _fulfilled_guests() -> Array:
+	var out: Array = []
+	for a in accepted:
+		if int(a.get("days_done", 0)) > 0:
+			var gid := String(a.get("guest_id", ""))
+			if gid != "" and not out.has(gid):
+				out.append(gid)
+	return out
+
+
+func _broken_guests() -> Array:
+	var out: Array = []
+	for a in accepted:
+		if int(a.get("days_broken", 0)) > 0:
+			var gid := String(a.get("guest_id", ""))
+			if gid != "" and not out.has(gid):
+				out.append(gid)
+	return out
+
+
+func _event_days() -> Dictionary:
+	var out: Dictionary = {}
+	for i in range(level_day_events.size()):
+		var eid := String(level_day_events[i])
+		var n := int(level_day_stockouts[i]) if i < level_day_stockouts.size() else 0
+		out[eid] = {"survived": n == 0, "stockouts": n}
+	return out
+
+
+## 关内实时进度（账本顶部目标栏用）。
+func level_live_summary() -> Dictionary:
+	return {
+		"rent_paid": rent_paid,
+		"end_cash": int(money),
+		"rep": float(rep),
+		"total_sold": int(run_sold) + int(sold),
+		"total_gross": int(run_income) + int(income) - int(run_cost) - int(cost),
+		"nostock_days": _nostock_days(),
+		"nostock_streak_max": _nostock_streak(),
+		"daily_commit_done": level_daily_commit_done,
+		"guest_fulfilled": _fulfilled_guests(),
+		"guest_broken": _broken_guests(),
+		"event_days": _event_days(),
+	}
+
+
+func level_goal_text() -> String:
+	if level_cfg.is_empty():
+		return ""
+	return LevelGoals.progress_text(level_cfg, level_live_summary())
+
+
+func _level_summary() -> Dictionary:
+	var s := level_live_summary()
+	s["total_sold"] = int(run_sold)
+	s["total_gross"] = int(run_income) - int(run_cost)
+	s["end_cash"] = int(money)
+	s["rent_paid"] = rent_paid or int(level_cfg.get("rent", 0)) <= 0
+	return s
+
+
+func _finish_level() -> void:
+	if level_cfg.is_empty():
+		return
+	var rent := maxi(0, rent_total() - rent_cut)
+	if rent <= 0:
+		rent_paid = true
+	elif money >= rent:
+		money -= rent
+		rent_paid = true
+		story_log.append("第%d天：你凑够了房租 %s。" % [day, _yuan(rent)])
+	else:
+		story_log.append("第%d天：房租还差 %s。" % [day, _yuan(rent - money)])
+		_protection_level(rent)
+		if rent_paid:
+			story_log.append("第%d天：你凑够了房租 %s。" % [day, _yuan(rent)])
+	var summary := _level_summary()
+	var flags := LevelGoals.stamp_flags(level_cfg, summary)
+	var goals: Array = []
+	var fail_reasons: Array = []
+	for g in level_cfg.get("primary_goals", []):
+		var r := LevelGoals.evaluate(g, summary)
+		r["progress"] = LevelGoals.format_progress(g, summary)
+		goals.append(r)
+		if not bool(r["done"]):
+			fail_reasons.append(String(g.get("label", g.get("type", ""))))
+	var cleared := bool(flags["primary"]) and not level_bankrupt
+	if level_bankrupt:
+		fail_reasons.append("钱不够出摊，摊子开不下去了")
+	var next_id := _next_level_id(level_id)
+	var next_cash := 0
+	if next_id != "" and level_by_id.has(next_id):
+		next_cash = LevelGoals.carryover_cash(level_by_id[next_id], int(money), carryover_cfg)
+	level_result = {
+		"level_id": level_id,
+		"title": level_title(),
+		"cleared": cleared,
+		"bankrupt": level_bankrupt,
+		"goals": goals,
+		"stamp_flags": flags,
+		"stamps": int(flags["count"]),
+		"summary": summary,
+		"end_cash": int(money),
+		"fail_reasons": fail_reasons,
+		"next_level": next_id,
+		"next_start_cash": next_cash,
+		"carry_ratio": float(carryover_cfg.get("cash_ratio", 0.30)),
+		"rep": float(rep),
+		"familiar_count": _familiar_count(),
+		"start_cash": int(level_start_cash),
+		"start_rep": float(level_start_rep),
+	}
+	if cleared:
+		_on_level_cleared(level_result)
+	else:
+		_save_campaign()
+	_sfx("settle")
+	phase = Phase.LEVEL_END
+	_sync_ui()
+
+
+## 关卡交租的轻量新手保护：最多补两次；补不上就是失败。
+func _protection_level(rent: int) -> void:
+	var tries := 0
+	while money < rent and tries < 2:
+		tries += 1
+		protection += 1
+		var grant := rng.randf() < _b("protect_chance", 0.5)
+		var cap := _b_fen("protect_grant", 18.0) if grant else _b_fen("protect_lucky", 20.0)
+		var amt := mini(maxi(0, rent - money), cap)
+		money += amt
+		_line("街坊凑的钱" if grant else "老客多给的钱", amt)
+		story_log.append("第%d天：钱不够，%s %s（新手保护 %d/2）。" % [
+			day, "街坊们凑了" if grant else "一位老客多给了", _yuan(amt), protection])
+		_sfx("protect")
+	if money >= rent:
+		money -= rent
+		rent_paid = true
+	else:
+		rent_paid = false
+
+
+func _on_level_cleared(res: Dictionary) -> void:
+	var id := level_id
+	var rec: Dictionary = level_records.get(id, {})
+	rec["cleared"] = true
+	rec["best_stamps"] = maxi(int(rec.get("best_stamps", 0)), int(res["stamps"]))
+	rec["best_cash"] = maxi(int(rec.get("best_cash", 0)), int(money))
+	level_records[id] = rec
+	for nid in level_cfg.get("unlocks_next", []):
+		var s := String(nid)
+		if level_by_id.has(s) and not unlocked_levels.has(s):
+			unlocked_levels.append(s)
+	# 只有当前推关进度才更新 campaign；重玩旧关只刷新最高印章/最佳余钱。
+	if id == current_level_id:
+		campaign["last_end_cash"] = int(money)
+		campaign["rep"] = clampf(float(rep),
+			float(carryover_cfg.get("rep_min", 1.8)), float(carryover_cfg.get("rep_max", 4.8)))
+		campaign["guest_relations"] = _merge_relations(campaign.get("guest_relations", {}))
+		var nid := _next_level_id(id)
+		if nid != "":
+			current_level_id = nid
+			if not unlocked_levels.has(nid):
+				unlocked_levels.append(nid)
+	_save_campaign()
+
+
+func _merge_relations(existing: Dictionary) -> Dictionary:
+	var out: Dictionary = existing.duplicate(true)
+	for a in accepted:
+		var gid := String(a.get("guest_id", ""))
+		if gid == "":
+			continue
+		var rel: Dictionary = out.get(gid, {"status": "unmet", "fulfilled_count": 0, "broken_count": 0})
+		var done := int(a.get("days_done", 0))
+		var broken := int(a.get("days_broken", 0))
+		rel["fulfilled_count"] = int(rel.get("fulfilled_count", 0)) + done
+		rel["broken_count"] = int(rel.get("broken_count", 0)) + broken
+		if broken > 0:
+			rel["status"] = "broken"
+		elif done > 0:
+			rel["status"] = "fulfilled"
+		out[gid] = rel
+	return out
 
 # ---- Events and daily goals --------------------------------------------------------------
 
@@ -868,6 +1668,12 @@ func _event_info(id: String) -> Dictionary:
 	return {"id": "clear", "name": "晴", "note": "寻常的一天", "cust": 1.0, "cost": 1.0, "fee": 0, "bonus": 0}
 
 func _event_pool(d: int) -> Array:
+	if not level_cfg.is_empty() and level_cfg.get("event_pools", {}) is Dictionary:
+		var lp: Dictionary = level_cfg["event_pools"]
+		var la = lp.get(str(d), null)
+		if la is Array and not (la as Array).is_empty():
+			return la
+		return ["clear"]
 	var pools: Dictionary = content.get("event_pools", {})
 	var arr = pools.get(str(d), null)
 	if arr is Array and not (arr as Array).is_empty():
@@ -894,6 +1700,7 @@ func _prepare_day() -> void:
 	prep_focus = 0
 	reserve_confirmed = false
 	student_served_today = false
+	familiar_tip_today = 0.0
 	var eid := ""
 	if pending_event_id != "":
 		eid = pending_event_id
@@ -905,7 +1712,7 @@ func _prepare_day() -> void:
 	morning_event["id"] = eid
 	weather = "rain" if eid == "rain" else "clear"
 	var day3 := _b("day3_cost", 1.1)
-	cost_mul = float(morning_event.get("cost", 1.0)) * (day3 if day == int(balance.get("days", 3)) else 1.0)
+	cost_mul = float(morning_event.get("cost", 1.0)) * (day3 if day == days_total() else 1.0)
 	var goal := int(balance.get("goal", 10))
 	var demand := _b("rain_demand", 0.7) if eid == "rain" else 1.0
 	target = maxi(3, int(round(goal * demand)))
@@ -1050,6 +1857,10 @@ func _do_open_shop() -> void:
 	var daily := _daily_cost()
 	var total := c + daily
 	if total > money:
+		if not level_cfg.is_empty() and money < daily:
+			level_bankrupt = true
+			_finish_level()
+			return
 		_flash("钱不够备货和出摊。")
 		return
 	money -= total
@@ -1097,11 +1908,15 @@ func _put_kind(arr: Array, i: int, kind: String) -> void:
 
 # ---- 蒸笼：可蒸集合 / 上笼 / 自动出餐 ----------------------------------------------------
 
-## M-D 只改这里：M-E 返回全部可用品项。
+## M-D 只改这里：M-E 返回全部可用品项；v3 关卡返回 unlocked_items。
 func _orderable_items() -> Array[String]:
 	var out: Array[String] = []
+	var allowed: Array = []
+	if not level_cfg.is_empty():
+		allowed = level_cfg.get("unlocked_items", [])
 	for id in item_ids:
-		out.append(id)
+		if allowed.is_empty() or allowed.has(id):
+			out.append(id)
 	return out
 
 ## M-D 改为查主推；M-E 恒 true（承诺-主推冲突检查用）。
@@ -1260,7 +2075,10 @@ func _finish_customer(c: Dictionary) -> void:
 		student_met = true
 		student_served_today = true
 	rep = clampf(rep + _b("serve_rep_base", 0.05) + _price_rep_delta(), 0.0, 5.0)
-	if rng.randf() < _b("tip_chance", 0.08):
+	var ck := String(c["kind"])
+	if ck != "generic" and ck != "extra":
+		level_guest_served[ck] = int(level_guest_served.get(ck, 0)) + 1
+	if rng.randf() < _b("tip_chance", 0.08) + familiar_tip_today:
 		var tip := _b_fen("tip_amount", 2.0)
 		money += tip
 		income += tip
@@ -1333,11 +2151,21 @@ func _build_customers() -> void:
 	var total := _forecast()
 	for i in range(total):
 		arrivals.append({"kind": "generic"})
-	for g in guest_defs:
+	for g in _active_guest_defs():
 		var appear: Dictionary = g.get("appear", {})
 		var days: Array = appear.get("days", [])
 		if days.has(day) or int(appear.get("day", 0)) == day:
 			_put_kind(arrivals, int(appear.get("arrival_index", -1)), String(g["id"]))
+	# 熟客回馈（跨关记忆）：本关首次光顾时多带 1 位街坊，当天小费概率略高。
+	var familiar_extra := 0
+	for gid in familiar_guests:
+		if bool(familiar_bonus_used.get(gid, false)) or not _guest_appears(String(gid), day):
+			continue
+		familiar_bonus_used[gid] = true
+		familiar_extra += maxi(0, int(carryover_cfg.get("familiar_extra_customers", 1)))
+		familiar_tip_today = maxf(familiar_tip_today, float(carryover_cfg.get("familiar_tip_bonus", 0.05)))
+	for i in range(familiar_extra):
+		arrivals.append({"kind": "extra"})
 	if day == 3:
 		# 每个兑现过的街坊承诺，第 3 天多带 2 位街坊。
 		for a in accepted:
@@ -1506,6 +2334,11 @@ func _end_service() -> void:
 	if leftover > 0:
 		_line("剩货 原料 蛋%d/肉%d · 打包未售 %d 份 · 白花 %s" % [stock_egg, stock_meat, waste_units, _yuan(leftover_cost)], 0)
 	_settle_commitment()
+	if not level_cfg.is_empty():
+		level_day_stockouts.append(int(stockouts))
+		level_day_events.append(String(morning_event.get("id", "clear")))
+		level_day_rep.append(rep)
+		level_days_done += 1
 	_generate_forecast()
 	_sfx("settle")
 	phase = Phase.SETTLE
@@ -1602,10 +2435,28 @@ func _guest_commitment(id: String) -> Dictionary:
 	return {}
 
 func _guest_def(id: String) -> Dictionary:
-	for g in guest_defs:
-		if String(g.get("id", "")) == id:
+	for g in (content.get("guests", []) if content.get("guests", []) is Array else []):
+		if g is Dictionary and String(g.get("id", "")) == id:
 			return g
 	return {}
+
+
+## 本关启用的街坊定义；旧单局返回非 level_only 的常驻街坊。
+func _active_guest_defs() -> Array:
+	var out: Array = []
+	for g in (content.get("guests", []) if content.get("guests", []) is Array else []):
+		if not (g is Dictionary):
+			continue
+		if is_guest_enabled(String(g.get("id", ""))):
+			out.append(g)
+	return out
+
+
+func is_guest_enabled(gid: String) -> bool:
+	if level_cfg.is_empty():
+		return not bool(_guest_def(gid).get("level_only", false))
+	var enabled: Array = level_cfg.get("enabled_guests", [])
+	return enabled.has(gid)
 
 func _accept_option(c: Dictionary) -> Dictionary:
 	var opts: Array = c.get("options", [])
@@ -1666,6 +2517,8 @@ func accept_commitment(id: String) -> bool:
 	id = _resolve_commitment_id(id)
 	var c := _guest_commitment(id)
 	if c.is_empty() or is_accepted(id):
+		return false
+	if not is_guest_enabled(String(c.get("guest_id", ""))):
 		return false
 	if not can_accept_more():
 		_flash("最多答应 2 件。")
@@ -1847,7 +2700,10 @@ func _settle_li(a: Dictionary, c: Dictionary) -> void:
 func _generate_forecast() -> void:
 	forecast_event_id = ""
 	forecast_text = ""
-	if day >= int(balance.get("days", 3)):
+	if not level_cfg.is_empty() and not bool(level_cfg.get("enable_forecast", false)):
+		pending_event_id = ""
+		return
+	if day >= days_total():
 		pending_event_id = ""
 		return
 	var pool := _event_pool(day + 1)
@@ -1874,6 +2730,8 @@ func _forecast_line(id: String) -> String:
 	return t if t != "" else "明天说不太准。"
 
 func _settle_commitment() -> void:
+	if not is_commitments_enabled():
+		return
 	var c := _commitment()
 	if c.is_empty():
 		return
@@ -1882,6 +2740,7 @@ func _settle_commitment() -> void:
 	var cname := String(c.get("name", ""))
 	var reward: Dictionary = c.get("reward", {})
 	if daily_commitment_done:
+		level_daily_commit_done += 1
 		if reward.has("cash"):
 			var amt := _commit_reward_amount("commit_volume_cash", int(reward["cash"]))
 			money += amt
@@ -1901,11 +2760,14 @@ func _settle_commitment() -> void:
 		story_log.append("第%d天：今日承诺「%s」没达成。" % [day, cname])
 
 func _after_settle() -> void:
-	if day < int(balance.get("days", 3)):
+	if day < days_total():
 		day += 1
 		_prepare_day()
 		phase = Phase.PREP
 		_sync_ui()
+		return
+	if not level_cfg.is_empty():
+		_finish_level()
 		return
 	var rent := maxi(0, _b_fen("rent", 105.0) - rent_cut)
 	if money >= rent:
@@ -2073,7 +2935,35 @@ func _unhandled_input(event: InputEvent) -> void:
 	match phase:
 		Phase.TITLE:
 			if k == KEY_ENTER or k == KEY_SPACE:
-				_to_prep()
+				if has_levels():
+					open_level_select()
+				else:
+					_to_prep()
+		Phase.LEVEL_SELECT:
+			if k == KEY_UP or k == KEY_W:
+				move_level_select(-1)
+			elif k == KEY_DOWN or k == KEY_S:
+				move_level_select(1)
+			elif k == KEY_ENTER or k == KEY_SPACE:
+				start_selected_level()
+			elif k == KEY_ESCAPE:
+				phase = Phase.TITLE
+				_sync_ui()
+			elif k >= KEY_1 and k <= KEY_6:
+				select_level(k - KEY_1)
+		Phase.LEVEL_END:
+			var nid := String(level_result.get("next_level", ""))
+			if k == KEY_ENTER or k == KEY_SPACE or k == KEY_1:
+				if bool(level_result.get("cleared", false)) and nid != "":
+					enter_next_level()
+				elif not bool(level_result.get("cleared", false)):
+					retry_level()
+				else:
+					open_level_select()
+			elif k == KEY_R:
+				retry_level()
+			elif k == KEY_L or k == KEY_ESCAPE:
+				open_level_select()
 		Phase.PREP:
 			_prep_key(k)
 		Phase.SERVICE:
@@ -2171,6 +3061,10 @@ func _draw() -> void:
 		Phase.ENDING:
 			_draw_street(true)
 			_draw_ending()
+		Phase.LEVEL_SELECT:
+			_draw_street(false)
+		Phase.LEVEL_END:
+			_draw_street(true)
 
 func _draw_street(dim: bool) -> void:
 	var vw := get_viewport_rect().size.x
@@ -2467,6 +3361,14 @@ func _draw_title() -> void:
 	_draw_street(false)
 	draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), Color(0.04, 0.07, 0.11, 0.55))
 	_text(Vector2(640, 240), "早点", 104, C_PAPER, HORIZONTAL_ALIGNMENT_CENTER)
+	if has_levels():
+		_text(Vector2(640, 320), "第一章 · %s" % chapter_title, 28, Color("#d6dfe9"), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(Vector2(640, 420), _title_continue_text(), 26, C_PAPER, HORIZONTAL_ALIGNMENT_CENTER)
+		_text(Vector2(640, 480), "Enter 老街账目单 · 已通 %d/%d 关 · 印章 %d/%d" % [
+			_cleared_count(), level_order.size(), _total_stamps(), level_order.size() * 3],
+			18, Color("#b8c4d0"), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(Vector2(640, 520), "↑↓ 选关 · Enter 开张 · M 静音", 18, Color("#b8c4d0"), HORIZONTAL_ALIGNMENT_CENTER)
+		return
 	_text(Vector2(640, 320), "早餐店 · 三天", 28, Color("#d6dfe9"), HORIZONTAL_ALIGNMENT_CENTER)
 	_text(Vector2(640, 420), "Enter 开始", 26, C_PAPER, HORIZONTAL_ALIGNMENT_CENTER)
 	_text(Vector2(640, 480), "↑↓ 选行 · ←→ 调整 · 空格 开门 · M 静音", 18, Color("#b8c4d0"), HORIZONTAL_ALIGNMENT_CENTER)
@@ -2475,4 +3377,13 @@ func _draw_title() -> void:
 		var it := _item(id)
 		key_hint.append("%s %s" % [String(it.get("serve_key", "")), String(it.get("name", ""))])
 	_text(Vector2(640, 520), " · ".join(key_hint), 18, Color("#b8c4d0"), HORIZONTAL_ALIGNMENT_CENTER)
+
+
+func _title_continue_text() -> String:
+	if current_level_id == "" or not level_by_id.has(current_level_id):
+		return "Enter 开始经营"
+	var cfg: Dictionary = level_by_id[current_level_id]
+	if _cleared_count() == 0:
+		return "Enter 开始第一关（%s %s）" % [current_level_id, String(cfg.get("title", ""))]
+	return "Enter 继续经营（%s %s）" % [current_level_id, String(cfg.get("title", ""))]
 
