@@ -1,0 +1,4 @@
+# 蒸笼：ready（蒸好即移出蒸笼格进打包区）/ 满格 / 打包未售结算。
+steam-ready-packed	--level=1-1 --state=packing_demo --advance=3.2	s["steamer"]["packed"].get("egg",0)==1 and any(x["state"]=="steaming" and 0<x["t_left"]<1 for x in s["steamer"]["slots"])	f'packed={s["steamer"]["packed"]} slots={[(x["state"],x["item"],round(x["t_left"],2)) for x in s["steamer"]["slots"]]}'
+steamer-full	--level=1-1 --state=steamer_full_demo	len(s["steamer"]["slots"])==3 and s["steamer"]["free_slots"]==0 and all(x["state"]=="steaming" for x in s["steamer"]["slots"])	f'free={s["steamer"]["free_slots"]} slots={[(x["state"],x["item"]) for x in s["steamer"]["slots"]]}'
+settle-waste-packed	--level=1-1 --state=settle_steamer	s["phase"]=="SETTLE" and s["steamer"]["waste_units"]==3 and s["steamer"]["packed"]=={}	f'phase={s["phase"]} waste={s["steamer"]["waste_units"]} packed={s["steamer"]["packed"]}'

@@ -1,0 +1,5 @@
+# 街坊承诺：请求（接受后预留生效）/ 预留扣减可卖量 / 兑现 / 违约。
+guest-request	--state=zhou	len(s["commitments"]["accepted"])==2 and {a["id"] for a in s["commitments"]["accepted"]}=={"wang_keep_egg","zhou_wholesale"}	f'accepted={[a["id"] for a in s["commitments"]["accepted"]]} reserved={s["reserved"]}'
+guest-reserve	--state=service_reserved	s["phase"]=="SERVICE" and s["reserved"]=={"egg":6,"meat":5} and s["sellable"]=={"egg":6,"meat":5}	f'phase={s["phase"]} reserved={s["reserved"]} sellable={s["sellable"]}'
+guest-fulfill	--level=1-2 --state=service_reserved --advance=200	s["phase"]=="SETTLE" and s["commitments"]["done"]==1 and s["commitments"]["broken"]==0	f'phase={s["phase"]} done={s["commitments"]["done"]} broken={s["commitments"]["broken"]} accepted={s["commitments"]["accepted"]}'
+guest-breach	--level=1-2 --state=breach_demo --advance=200	s["phase"]=="SETTLE" and s["commitments"]["broken"]==1 and s["commitments"]["done"]==0	f'phase={s["phase"]} done={s["commitments"]["done"]} broken={s["commitments"]["broken"]} accepted={s["commitments"]["accepted"]}'

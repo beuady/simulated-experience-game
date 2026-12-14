@@ -1,0 +1,4 @@
+# 金钱扣减：开门时 money 应正好扣掉备货成本 + 出摊费（1-1 第 1 天固定晴天）。
+open-deducts-1-1	--level=1-1 --state=service	s["phase"]=="SERVICE" and s["money"]==1920 and s["cost"]==2580 and s["stock"]=={"egg":8,"meat":6}	f'phase={s["phase"]} money={s["money"]} cost={s["cost"]} stock={s["stock"]}'
+open-deducts-1-3	--level=1-3 --state=service	s["phase"]=="SERVICE" and s["money"]==1420 and s["cost"]==2580	f'phase={s["phase"]} money={s["money"]} cost={s["cost"]}'
+commit-select-margin	--level=1-3 --state=commit	s["phase"]=="PREP" and s["commitments"]["daily_id"]=="margin"	f'phase={s["phase"]} daily={s["commitments"]["daily_id"]}'

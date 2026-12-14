@@ -1,0 +1,4 @@
+# 营业队列：同时最多 3 位、耐心递减、客人走光后自动收摊。
+queue-cap	--level=1-1 --state=service --advance=5	len(s["queue"])<=3 and len(s["queue"])>=1 and s["arrivals_left"]>0	f'queue_len={len(s["queue"])} arrivals_left={s["arrivals_left"]}'
+queue-patience-decays	--level=1-1 --state=service --advance=5	len(s["queue"])>0 and all(c["patience"]<c["max_patience"] for c in s["queue"])	f'patience={[round(c["patience"],2) for c in s["queue"]]} max={[c["max_patience"] for c in s["queue"]]}'
+queue-drain-to-settle	--level=1-1 --state=service --advance=200	s["phase"]=="SETTLE" and len(s["queue"])==0 and sum(s["steamer"]["stockout_reasons"].values())>0	f'phase={s["phase"]} queue_len={len(s["queue"])} reasons={s["steamer"]["stockout_reasons"]}'

@@ -35,7 +35,13 @@ STATES=(prep service settle choice zhou ending)
 TMP_LOG="${TMPDIR:-/tmp}/zaodian-shots-$$"
 START=$(date +%s)
 
+SEEN=" "
 for state in "${STATES[@]}"; do
+	# 同一状态只截一次：脚本内重复的状态直接跳过（--shot 自身还会按状态哈希缓存）。
+	case "$SEEN" in
+		*" $state "*) continue ;;
+	esac
+	SEEN="$SEEN$state "
 	if ! "$GODOT" --path "$ROOT" --windowed --resolution 1280x720 \
 		-- --state="$state" --shot="$OUT_DIR/$state.png" "${EXTRA[@]}" \
 		> "$TMP_LOG.log" 2>&1; then

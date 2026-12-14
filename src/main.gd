@@ -10,6 +10,10 @@ extends Node2D
 ##   --speed=<倍率>    缩放出餐间隔/耐心/toast，不缩放按键判定，默认 1
 ##   --state=<名>      prep|service|settle|choice|zhou|ending，直接摆到某个界面
 ##   --shot=<path>     渲染两帧后保存 PNG 并退出；常与 --state= 配合
+##   --advance=<秒>    以固定步长 1/60 秒推进营业（可多次累加），用于断言蒸笼/耐心等时序
+##   --dump-state=<path>  把当前运行时状态写成 JSON 后退出（headless，不渲染、不产图）
+##   --shot-cache=<dir>  截图缓存目录（默认 user://shot_cache；off 关闭）：
+##                     同一「状态 + 存档/content/balance 哈希 + commit」只渲染一次，命中直接复用
 ##   --winsize=WxH     窗口尺寸
 ##   --level=<id>      直接开始某一关（1-1/1-2/1-3），走 v3 关卡模式
 ##   --legacy          忽略 content.json 的 chapters，回退旧版 3 天单局
@@ -19,6 +23,12 @@ extends Node2D
 ##   --state=level_carry|level_carry_select     继承生料：下一关第 1 天 PREP / 选关预览
 
 enum Phase { TITLE, PREP, SERVICE, SETTLE, ENDING, LEVEL_SELECT, LEVEL_END }
+
+## Phase 名称表：--dump-state 的 phase 字段（与 enum 顺序一一对应）。
+const PHASE_NAMES := ["TITLE", "PREP", "SERVICE", "SETTLE", "ENDING", "LEVEL_SELECT", "LEVEL_END"]
+
+## --advance 的固定步长（秒），与真实帧率解耦。
+const ADVANCE_STEP := 1.0 / 60.0
 
 const W := 1280.0
 const H := 720.0
@@ -234,6 +244,11 @@ var shot_serve_fx := false
 var shot_steamer_setup := false
 var shot_stockout_demo := false
 var winsize_given := false
+var advance_secs := 0.0        # --advance 累加秒数：headless 验收用固定步长推进
+var dump_state_path := ""      # --dump-state 输出路径：写 JSON 后退出
+var shot_cache_dir := "user://shot_cache"   # --shot 缓存目录；off = 关闭缓存
+var shot_cache: Dictionary = {}             # --shot 的 key/指纹（构建一次）
+var shot_state_key := ""                   # 归一化后的状态参数串（写进缓存元数据）
 
 func _ready() -> void:
 	var args := OS.get_cmdline_user_args()
@@ -254,6 +269,19 @@ func _ready() -> void:
 	_load_sfx()
 	reset_run()
 	_apply_state_args(args)
+	if advance_secs > 0.0:
+		_run_advance(advance_secs)
+	if dump_state_path != "":
+		var dumped := _dump_state(dump_state_path)
+		if shot_path == "":
+			get_tree().quit(0 if dumped else 1)
+			return
+	if shot_path != "":
+		_build_shot_cache(args)
+		if _shot_cache_load(shot_path, String(shot_cache.get("key", ""))):
+			print("[shot] reuse %s（state=%s）" % [shot_path, shot_state_key])
+			get_tree().quit(0)
+			return
 	if shot_path != "":
 		_force_shot_window()
 	ui = GameUI.new()
@@ -274,6 +302,12 @@ func _apply_launch_args(args: PackedStringArray) -> void:
 			sim_speed = float(a.substr(8).strip_edges())
 		elif a.begins_with("--shot="):
 			shot_path = a.substr(7).strip_edges()
+		elif a.begins_with("--advance="):
+			advance_secs += maxf(0.0, float(a.substr(10).strip_edges()))
+		elif a.begins_with("--dump-state="):
+			dump_state_path = a.substr(13).strip_edges()
+		elif a.begins_with("--shot-cache="):
+			shot_cache_dir = a.substr(13).strip_edges()
 		elif a.begins_with("--shot-size="):
 			var wh2 := a.substr(12).split("x")
 			if wh2.size() == 2:
@@ -701,6 +735,36 @@ func _apply_state_args(args: PackedStringArray) -> void:
 			_open_shop()
 			shot_steamer_setup = true
 			shot_stockout_demo = true
+		elif a == "--state=steamer_full_demo":
+			# headless 断言：三格蒸笼全满，_free_slot() < 0。
+			phase = Phase.PREP
+			_open_shop()
+			_start_steam("egg")
+			_start_steam("meat")
+			_start_steam("mixed")
+		elif a == "--state=packing_demo":
+			# headless 断言：蛋 3 秒蒸好进打包区，蛋肉仍在蒸（配 --advance=3.2）。
+			phase = Phase.PREP
+			_open_shop()
+			arrivals = [{"kind": "generic"}]
+			queue = []
+			spawn_t = 999.0
+			_start_steam("egg")
+			_start_steam("mixed")
+		elif a == "--state=breach_demo":
+			# headless 断言：留下承诺预留后原料见底，收摊应判违约。
+			day = 2
+			_prepare_day()
+			phase = Phase.PREP
+			money = 6000
+			accept_commitment("wang_keep_egg")
+			accept_commitment("zhou_wholesale")
+			stock_egg = 12
+			stock_meat = 10
+			_refresh_reserves()
+			_do_open_shop()
+			stock_egg = 0
+			stock_meat = 0
 		elif a == "--state=settle_steamer":
 			# AC-S13 证据：收摊时打包区未售计入 waste_units/waste_cost。
 			phase = Phase.PREP
@@ -876,6 +940,288 @@ func _debug_level_end(outcome: String) -> void:
 	_finish_level()
 
 
+# ---- 截图缓存：同一状态只渲染一次 --------------------------------------------------------
+
+## 缓存 key = 状态参数 + commit（含未提交改动指纹）+ 存档/content/balance 文件哈希 + 尺寸。
+## 只影响 --shot；命中时直接拷贝缓存 PNG，不建窗口、不渲染。
+func _build_shot_cache(args: PackedStringArray) -> void:
+	var parts: Array = []
+	for a in args:
+		var sa := String(a)
+		if sa.begins_with("--shot=") or sa.begins_with("--shot-cache=") \
+				or sa.begins_with("--save=") or sa.begins_with("--dump-state="):
+			continue
+		parts.append(sa)
+	parts.sort()
+	shot_state_key = " ".join(parts)
+	var commit := _git_commit_tag()
+	var bsha := _file_sha(balance_path)
+	var csha := _file_sha(content_path)
+	var ssha := _file_sha(save_path)
+	var fingerprint := "%s|%s|%s|%s|%s|%dx%d" % [
+		shot_state_key, commit, bsha, csha, ssha, shot_size.x, shot_size.y]
+	shot_cache = {
+		"key": fingerprint.sha256_text(),
+		"fingerprint": fingerprint,
+		"state": shot_state_key,
+		"commit": commit,
+		"balance_sha256": bsha,
+		"content_sha256": csha,
+		"save_sha256": ssha,
+		"size": "%dx%d" % [shot_size.x, shot_size.y],
+	}
+
+
+func _shot_cache_enabled() -> bool:
+	var d := shot_cache_dir.strip_edges()
+	return d != "" and d != "off"
+
+
+func _shot_cache_dir_path() -> String:
+	return _resolve_asset_path(shot_cache_dir)
+
+
+## commit + 已跟踪改动的指纹；改动没提交时也换 key，避免复用改代码前的旧图。
+func _git_commit_tag() -> String:
+	var root := ProjectSettings.globalize_path("res://")
+	var out: Array = []
+	if OS.execute("git", ["-C", root, "rev-parse", "HEAD"], out, true) != 0 or out.is_empty():
+		return "unknown"
+	var commit := String(out[0]).strip_edges()
+	var diff: Array = []
+	if OS.execute("git", ["-C", root, "diff", "HEAD", "--binary"], diff, true) == 0:
+		var text := "\n".join(diff)
+		if text.strip_edges() != "":
+			commit += "-dirty." + text.sha256_text().substr(0, 12)
+	return commit
+
+
+func _file_sha(path: String) -> String:
+	var p := _resolve_asset_path(path)
+	if not FileAccess.file_exists(p):
+		return "missing"
+	return FileAccess.get_file_as_string(p).sha256_text()
+
+
+## 命中：把缓存 PNG 拷到目标路径并返回 true；未命中或不可用返回 false。
+func _shot_cache_load(shot: String, key: String) -> bool:
+	if not _shot_cache_enabled() or key == "":
+		return false
+	var src := _shot_cache_dir_path().path_join(key + ".png")
+	if not FileAccess.file_exists(src):
+		return false
+	var bytes := FileAccess.get_file_as_bytes(src)
+	if bytes.size() == 0:
+		push_warning("[shot] 缓存为空，重新渲染：%s" % src)
+		return false
+	var out_dir := shot.get_base_dir()
+	if out_dir != "" and out_dir != ".":
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(out_dir))
+	var f := FileAccess.open(shot, FileAccess.WRITE)
+	if f == null:
+		push_warning("[shot] 复用写不了 %s（错误 %d）" % [shot, FileAccess.get_open_error()])
+		return false
+	f.store_buffer(bytes)
+	f.close()
+	return true
+
+
+func _shot_cache_store(shot: String, key: String) -> void:
+	if not _shot_cache_enabled() or key == "":
+		return
+	if not FileAccess.file_exists(shot):
+		return
+	var bytes := FileAccess.get_file_as_bytes(shot)
+	if bytes.size() == 0:
+		push_warning("[shot] 缓存失败：%s 是空文件" % shot)
+		return
+	var dir := _shot_cache_dir_path()
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
+	var dst := dir.path_join(key + ".png")
+	var f := FileAccess.open(dst, FileAccess.WRITE)
+	if f == null:
+		push_warning("[shot] 缓存写不了 %s（错误 %d）" % [dst, FileAccess.get_open_error()])
+		return
+	f.store_buffer(bytes)
+	f.close()
+	var meta: Dictionary = shot_cache.duplicate(true)
+	meta["shot_source"] = shot
+	meta["godot"] = String(Engine.get_version_info().get("string", ""))
+	meta["time"] = Time.get_datetime_string_from_system(false, true)
+	var mf := FileAccess.open(dir.path_join(key + ".json"), FileAccess.WRITE)
+	if mf != null:
+		mf.store_string(JSON.stringify(meta, "\t", true) + "\n")
+		mf.close()
+	print("[shot] cached %s（key=%s）" % [dst, key.substr(0, 12)])
+
+
+# ---- 自动化验收：--advance / --dump-state ------------------------------------------------
+
+## 固定步长推进（1/60 秒），不依赖真实帧率；多个 --advance 累加。
+func _run_advance(total: float) -> void:
+	var left := maxf(0.0, total)
+	while left > 0.000001:
+		var dt := minf(ADVANCE_STEP, left)
+		_advance_timers(dt)
+		if phase == Phase.SERVICE and choice.is_empty():
+			_service_update(dt * sim_speed)
+		left -= dt
+
+
+## 与 _process 的外观计时一致（toast / 飘字 / 跳跃）；纯表现，不改玩法数值。
+func _advance_timers(dt: float) -> void:
+	if flash_t > 0.0:
+		flash_t = maxf(0.0, flash_t - dt * sim_speed)
+	for i in range(floaters.size() - 1, -1, -1):
+		floaters[i]["t"] = float(floaters[i]["t"]) + dt
+		if float(floaters[i]["t"]) > 0.7:
+			floaters.remove_at(i)
+	for c in queue:
+		if float(c.get("hop", 0.0)) > 0.0:
+			c["hop"] = maxf(0.0, float(c["hop"]) - dt)
+
+
+func _phase_name() -> String:
+	var idx := int(phase)
+	return PHASE_NAMES[idx] if idx >= 0 and idx < PHASE_NAMES.size() else "UNKNOWN"
+
+
+## 订单/库存/计数器统一转成 int（JSON 里分数没有意义）。
+func _int_dict(src) -> Dictionary:
+	var out: Dictionary = {}
+	if src is Dictionary:
+		for k in src:
+			out[String(k)] = int(src[k])
+	return out
+
+
+## 只读导出运行时状态为 JSON；不建 UI、不渲染、不产图。返回是否写成功。
+func _dump_state(path: String) -> bool:
+	var q: Array = []
+	for c in queue:
+		q.append({
+			"name": String(c.get("name", "")),
+			"kind": String(c.get("kind", "")),
+			"patience": float(c.get("patience", 0.0)),
+			"max_patience": float(c.get("max_patience", 0.0)),
+			"order": _int_dict(c.get("order", {})),
+			"served": _int_dict(c.get("served", {})),
+		})
+	var slots: Array = []
+	var free_slots := 0
+	for sl in steamer_slots:
+		var st := String(sl.get("state", "empty"))
+		if st == "empty":
+			free_slots += 1
+		slots.append({
+			"state": st,
+			"item": String(sl.get("item_id", "")),
+			"t_left": float(sl.get("t_left", 0.0)),
+			"t_total": float(sl.get("t_total", 0.0)),
+		})
+	var acc: Array = []
+	for a in accepted:
+		acc.append({
+			"id": String(a.get("id", "")),
+			"guest_id": String(a.get("guest_id", "")),
+			"accepted_day": int(a.get("accepted_day", 0)),
+			"days_done": int(a.get("days_done", 0)),
+			"days_broken": int(a.get("days_broken", 0)),
+		})
+	var choice_out: Dictionary = {}
+	if not choice.is_empty():
+		var opts: Array = []
+		var raw: Array = choice.get("options", []) if choice.get("options", []) is Array else []
+		for i in range(raw.size()):
+			var o = raw[i]
+			if o is Dictionary:
+				opts.append({"id": String(o.get("id", "opt%d" % i)), "label": String(o.get("label", ""))})
+			else:
+				opts.append({"id": "opt%d" % i, "label": String(o)})
+		choice_out = {
+			"kind": String(choice.get("kind", "")),
+			"text": String(choice.get("text", "")),
+			"options": opts,
+			"selected": int(choice.get("sel", 0)),
+		}
+	var data := {
+		"phase": _phase_name(),
+		"day": int(day),
+		"days_total": int(days_total()),
+		"seed": int(run_seed),
+		"speed": float(sim_speed),
+		"money": int(money),
+		"rep": float(rep),
+		"prices": {
+			"egg": int(egg_price), "meat": int(meat_price), "mixed": int(mixed_price),
+			"double_egg": int(double_egg_price), "double_meat": int(double_meat_price),
+		},
+		"stock": {"egg": int(stock_egg), "meat": int(stock_meat)},
+		"sellable": {"egg": int(sellable_egg()), "meat": int(sellable_meat())},
+		"reserved": {"egg": int(reserved_egg), "meat": int(reserved_meat)},
+		"sold": int(sold),
+		"income": int(income),
+		"cost": int(cost),
+		"queue": q,
+		"arrivals_left": arrivals.size(),
+		"steamer": {
+			"slots": slots,
+			"free_slots": free_slots,
+			"packed": _int_dict(packed),
+			"waste_units": int(waste_units),
+			"waste_cost": int(waste_cost),
+			"busy_time": float(steamer_busy_time),
+			"time_total": float(steamer_time_total),
+			"stockout_reasons": _int_dict(stockout_reasons),
+		},
+		"commitments": {
+			"daily_id": String(daily_commitment_id),
+			"daily_done": bool(daily_commitment_done),
+			"accepted": acc,
+			"done": int(commitments_done),
+			"broken": int(commitments_broken),
+			"level_daily_done": int(level_daily_commit_done),
+		},
+		"choice": choice_out,
+		"level": {
+			"id": String(level_id),
+			"title": level_title() if not level_cfg.is_empty() else "",
+			"errors": level_errors.duplicate(),
+			"days_done": int(level_days_done),
+			"bankrupt": bool(level_bankrupt),
+			"result": level_result.duplicate(true) if level_result is Dictionary else {},
+		},
+		"stamps": {
+			"stamped": int(_total_stamps()),
+			"floaters": floaters.size(),
+		},
+		"save": {
+			"path": save_path,
+			"current_level_id": current_level_id,
+			"unlocked_levels": unlocked_levels.duplicate(),
+			"records": level_records.duplicate(true),
+			"campaign": {
+				"last_end_cash": int(campaign.get("last_end_cash", 0)),
+				"rep": float(campaign.get("rep", 0.0)),
+				"carry_stock_egg": int(campaign.get("carry_stock_egg", 0)),
+				"carry_stock_meat": int(campaign.get("carry_stock_meat", 0)),
+			},
+		},
+		"stderr": [],
+	}
+	var dir := path.get_base_dir()
+	if dir != "" and dir != ".":
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		push_error("[dump-state] 写不了 %s（错误 %d）" % [path, FileAccess.get_open_error()])
+		return false
+	f.store_string(JSON.stringify(data, "\t", true) + "\n")
+	f.close()
+	print("[dump-state] %s phase=%s day=%d money=%d" % [path, _phase_name(), day, money])
+	return true
+
+
 func _force_shot_window() -> void:
 	if winsize_given:
 		return
@@ -930,6 +1276,7 @@ func _capture_shot() -> void:
 	var err := img.save_png(shot_path)
 	if err == OK:
 		print("[shot] %s %dx%d（窗口 %s）" % [shot_path, img.get_width(), img.get_height(), get_window().size])
+		_shot_cache_store(shot_path, String(shot_cache.get("key", "")))
 		get_tree().quit(0)
 	else:
 		push_error("[shot] 保存失败 %s（错误 %d）" % [shot_path, err])
