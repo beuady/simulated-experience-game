@@ -9,8 +9,12 @@ window.CONFIG = {
   nameMax: { value: 8, min: 2, max: 12, step: 1 }, // characters in the shop name
 
   // Money is in yuan here and converted to integer fen in the game.
-  startMoney: { value: 35, min: 10, max: 100, step: 5 },   // 元, cash at the start
+  startMoney: { value: 45, min: 10, max: 100, step: 5 },   // 元, cash at the start
   rent: { value: 70, min: 20, max: 120, step: 5 },         // 元, due at the end of the last day
+  serveRepBase: { value: 0.05, min: 0, max: 0.3, step: 0.01 },  // rep from finishing an order
+  priceRepBonus: { value: 0.5, min: 0, max: 2, step: 0.05 },    // rep per 100% below the reference price
+  priceRepPenalty: { value: 0.5, min: 0, max: 2, step: 0.05 },  // rep per 100% above the reference price
+  outOfStockRep: { value: 0.3, min: 0, max: 1, step: 0.05 },    // rep lost when a sellout sends a customer away
   days: { value: 3, min: 2, max: 7, step: 1 },             // a run's length in days
   rainDay: { value: 2, min: 1, max: 3, step: 1 },          // the day it rains
 
@@ -18,10 +22,9 @@ window.CONFIG = {
   eggPrice: { value: 4.5, min: 1, max: 10, step: 0.5 },    // 元, default price
   meatCost: { value: 2.2, min: 0.8, max: 6, step: 0.1 },   // 元 per meat rice roll
   meatPrice: { value: 6.5, min: 1, max: 14, step: 0.5 },   // 元, default price
-  soyCost: { value: 0.5, min: 0.2, max: 3, step: 0.1 },    // 元 per cup; the customer pays nothing
-  startStockEgg: { value: 6, min: 0, max: 20, step: 1 },   // units pre-filled on the first prep
-  startStockMeat: { value: 4, min: 0, max: 20, step: 1 },
-  startStockSoy: { value: 8, min: 0, max: 20, step: 1 },
+  mixedPrice: { value: 7.5, min: 3, max: 16, step: 0.5 },  // 元, default price
+  startStockEgg: { value: 8, min: 0, max: 20, step: 1 },   // units pre-filled on the first prep
+  startStockMeat: { value: 6, min: 0, max: 20, step: 1 },
   maxStock: { value: 24, min: 5, max: 40, step: 1 },       // units, per item per day
   priceElasticity: { value: 0.8, min: 0, max: 2, step: 0.05 }, // how strongly prices move the crowd
   repStart: { value: 2.5, min: 0, max: 5, step: 0.1 },     // word-of-mouth at the start

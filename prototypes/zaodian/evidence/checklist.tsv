@@ -1,17 +1,20 @@
 L1	pass	evidence/play.png	像素街道、暖灯、米白账本纸、朱红印章，角色都是画出来的
 L2	pass	evidence/play.png	开罗式的每日目标与账本在画面上，薄利与事件在数值里
 L3	pass	index.html:28	640×360 固定一屏，没有平移或缩放
-F1	pass	index.html:331	开张、营业、收摊，第 3 天交房租
+F1	pass	index.html:463	开张、营业、收摊，第 3 天交房租
 F2	pass	evidence/play.png	右侧账本同屏显示收入、成本、毛利、剩货，逐笔更新
-F3	pass	config.js:16	豆浆和包子两品项，各有成本与售价
-F4	pass	index.html:253	王阿姨三天记忆闭环；小李赊账次日还钱
-F5	pass	index.html:215	下雨与菜价按日改变条件，小费和幸运事件随机触发
-F6	pass	index.html:347	钱不够时随机发钱或幸运事件，最多 2 次
-F7	pass	index.html:651	结局屏按 state.log 列出“第几天做了什么”
-S1	pass	index.html:559	账本常驻右侧，交易逐笔写入
-S2	pass	index.html:253	王阿姨完整闭环，小李最简记忆
-S3	pass	index.html:215	事件改变客流与成本条件
-S4	pass	index.html:347	新手保护在房租不足时触发
-S5	pass	index.html:651	账/街/自己三轴结局加回读
-M1	pass	evidence/play.png	第一天两品项、目标 10 份，金币浮字与账本行
-C1	pass	index.html:347	第 2 天雨、菜价、老陈没来；第 3 天房租；保护两次
+F3	pass	config.js:19	蛋肠/肉肠/蛋肉肠三品项，价格同时影响今天客流与每单口碑
+F4	pass	index.html:266	备蛋和肉两种原料；库存每晚清零，逐项扣成本，剩货白花，断货写明缺蛋或缺肉
+F5	pass	index.html:366	王阿姨、小李、工地老周、学生小妹，各有记忆与回读
+F6	pass	index.html:266	每天一个事件：晴雨、抢客、带朋友、考试周、降温、断供、检查、中奖
+F7	pass	index.html:547	每日附加目标（零断货/卖出量/收得干净），收摊结算奖励
+F8	pass	index.html:601	钱不够时随机发钱或幸运事件，最多 2 次
+F9	pass	index.html:961	结局屏按 state.log 列出“第几天做了什么”
+F10	pass	index.html:186	开局命名屏，名字显示在招牌、账本头和结局里
+S1	pass	index.html:735	账本常驻右侧，交易逐笔写入
+S2	pass	index.html:366	街坊记忆：王阿姨/小李/老周/学生各有闭环
+S3	pass	index.html:266	事件改变客流、进价与订单分布
+S4	pass	index.html:601	新手保护在房租不足时触发
+S5	pass	index.html:961	账/街/自己三轴结局加回读
+M1	pass	evidence/play.png	第一天三品项、目标 10 份，金币浮字与账本行
+C1	pass	index.html:601	第 2 天雨、事件、批量单；第 3 天房租；保护两次

@@ -1,22 +1,28 @@
-time	2026-12-13 21:03:27
-keep	lines	0	pinned	0
-checklist	L1	unlisted	-	**Look:** 2D 低分辨率像素，横屏。蓝灰的清晨街道作底，暖橙与暖白只给食物和人与人；天亮时街上的窗口一盏盏亮起来。账本是一页米白纸、墨字，成交时按下一枚朱红印章。角色是画出来的像素人物，不用 emoji 或纯圆圈。*(inferred (strong))*	
-checklist	L2	unlisted	-	**References:** 开罗系列（简单目标与成长爽感）、*Cart Life*（薄利经营的生活感）、《大富翁》（意外事件的变数）。	
-checklist	L3	unlisted	-	**View:** 2D · **Camera:** 固定一屏小店（static），不移动、不缩放。*(provisional)*	
-checklist	F1	unlisted	-	3 天日循环：开张前菜单/定价/备料 → 营业出餐 → 收摊对账 → 第 3 天房租；屏幕上同时有今日目标与房租倒计时	
-checklist	F2	unlisted	-	账本：同屏显示收入、成本、毛利、剩货，逐笔更新	
-checklist	F3	unlisted	-	2 个早餐品项（豆浆、包子），各有成本与售价 *(provisional)*	
-checklist	F4	unlisted	-	2 个街坊，其中 1 个有"具体、会回来、看得见"的记忆闭环 *(provisional)*	
-checklist	F5	unlisted	-	随机事件：天气、菜价、幸运事件	
-checklist	F6	unlisted	-	新手保护：钱花光时随机发钱或幸运事件，最多 2 次	
-checklist	F7	unlisted	-	结局回读：结尾列出"第几天做了什么，所以今天是这个样子"	
-checklist	S1	unlisted	-	账本 · in the slice	
-checklist	S2	unlisted	-	街坊记忆 · thin stand-in（1 个完整闭环，另 1 个最简记忆）	
-checklist	S3	unlisted	-	随机事件 · in the slice	
-checklist	S4	unlisted	-	新手保护 · in the slice	
-checklist	S5	unlisted	-	结局推导 · thin stand-in（3 天小结局 + 回读）	
-checklist	M1	unlisted	-	街上还黑着，店里亮一盏灯。第一天只有两样早餐——你给豆浆和包子定价、决定备多少，开门。第一个客人走进来，点单、付钱；金币从客人身上跳出来，账本立刻多一行"收入 +6 / 成本 −2"。他坐下吃，街角第一扇窗亮起来。三十秒后你就明白：每卖出一份，账上多了多少，剩货要扣多少。第一天的目标是卖出 10 份，屏幕角落的数字一点点接近。*(inferred (strong))*	
-checklist	C1	unlisted	-	第 2 天开始有波动：下雨让客流变少、菜价上涨、某个熟客没来。第 3 天房东来收租——账上要凑够房租。钱花光时，随机触发一次"新手保护"：发一笔小钱或一个幸运事件，最多两次；两次用完后再次亏空，这一局就提前结束，走进一个结局。完整版之后会加入更多品项、更多街坊和 7 天循环。	
+time	2026-12-13 23:02:04
+keep	lines	1	pinned	1
+keep	1	same	tipChance	0.08	0.08
+keep	1	same	priceShock	0.2	0.2
+keep	1	same	rainDemand	0.7	0.7
+checklist	L1	pass	evidence/play.png	**Look:** 2D 低分辨率像素，横屏。清晨的浅蓝天空与暖色地平线作底，街面是亮的、不是夜景；暖橙与暖白只给食物和人与人；天亮时街上的窗口一盏盏亮起来。账本是一页米白纸、墨字，成交时按下一枚朱红印章。角色是画出来的像素人物，不用 emoji 或纯圆圈。*(inferred (strong))*	像素街道、暖灯、米白账本纸、朱红印章，角色都是画出来的
+checklist	L2	pass	evidence/play.png	**References:** 开罗系列（简单目标与成长爽感）、*Cart Life*（薄利经营的生活感）、《大富翁》（意外事件的变数）。	开罗式的每日目标与账本在画面上，薄利与事件在数值里
+checklist	L3	pass	index.html:28	**View:** 2D · **Camera:** 固定一屏小店（static），不移动、不缩放。*(provisional)*	640×360 固定一屏，没有平移或缩放
+checklist	F1	pass	index.html:463	3 天日循环：开张前菜单/定价/备料 → 营业出餐 → 收摊对账 → 第 3 天房租；屏幕上同时有今日目标与房租倒计时	开张、营业、收摊，第 3 天交房租
+checklist	F2	pass	evidence/play.png	账本：同屏显示收入、成本、毛利、剩货，逐笔更新	右侧账本同屏显示收入、成本、毛利、剩货，逐笔更新
+checklist	F3	pass	config.js:19	3 个品项（蛋肠、肉肠、蛋肉肠），客人一单会混点几样；蛋肉肠同时消耗一份蛋和一份肉；价格既影响今天的客流，也影响每单口碑，口碑带到明天 *(provisional)*	蛋肠/肉肠/蛋肉肠三品项，价格同时影响今天客流与每单口碑
+checklist	F4	pass	index.html:266	备货是一天的赌注：备的是蛋和肉两种原料，库存每晚清零，开门逐项扣成本，卖剩下白花，卖断货客人当场走并掉口碑	备蛋和肉两种原料；库存每晚清零，逐项扣成本，剩货白花，断货写明缺蛋或缺肉
+checklist	F5	pass	index.html:366	4 个街坊：王阿姨（送蛋肠）、小李（赊账）、工地老周（第 2 天 5 份批发单）、学生小妹（价格便宜就多买，第 3 天带同学来），各有记忆和回读	王阿姨、小李、工地老周、学生小妹，各有记忆与回读
+checklist	F6	pass	index.html:266	8 种每天事件：晴、雨、隔壁新摊、熟客带朋友、考试周、突然降温、原料断供、城管检查、彩票中奖	每天一个事件：晴雨、抢客、带朋友、考试周、降温、断供、检查、中奖
+checklist	F7	pass	index.html:547	每日附加目标：零断货 / 卖出量 / 收得干净，收摊时结算	每日附加目标（零断货/卖出量/收得干净），收摊结算奖励
+checklist	F8	pass	index.html:601	新手保护：钱花光时随机发钱或幸运事件，最多 2 次	钱不够时随机发钱或幸运事件，最多 2 次
+checklist	F9	pass	index.html:961	结局回读：结尾列出"第几天做了什么，所以今天是这个样子"	结局屏按 state.log 列出“第几天做了什么”
+checklist	F10	pass	index.html:186	开局给摊子起名，名字显示在招牌、账本头和结局里	开局命名屏，名字显示在招牌、账本头和结局里
+checklist	S1	pass	index.html:735	账本 · in the slice	账本常驻右侧，交易逐笔写入
+checklist	S2	pass	index.html:366	街坊记忆 · thin stand-in（1 个完整闭环，另 1 个最简记忆）	街坊记忆：王阿姨/小李/老周/学生各有闭环
+checklist	S3	pass	index.html:266	随机事件 · in the slice	事件改变客流、进价与订单分布
+checklist	S4	pass	index.html:601	新手保护 · in the slice	新手保护在房租不足时触发
+checklist	S5	pass	index.html:961	结局推导 · thin stand-in（3 天小结局 + 回读）	账/街/自己三轴结局加回读
+checklist	M1	pass	evidence/play.png	清晨的街上，店里亮一盏灯。第一天有三样菜：蛋肠、肉肠和蛋肉肠——你给三种定价、决定备多少蛋和多少肉，屏幕上的"预计客流"跟着你的价格变。开门后第一个客人点了一蛋肠一肉肠；你按 1、再按 2，两笔钱跳进账本。他坐下吃，街角第一扇窗亮起来。三十秒后你就明白：每种赚多少，蛋肉肠要同时吃掉一份蛋和一份肉，价格低了客人会变多。第一天的目标是卖出 10 份肠粉，屏幕角落的数字一点点接近。*(inferred (strong))*	第一天三品项、目标 10 份，金币浮字与账本行
+checklist	C1	pass	index.html:601	每天开门前的那次备货就是当天的赌注：备多了白花钱，备少了客人在你面前走掉。每天还有一件计划外的事（老周要批发、隔壁开了新摊、突然降温）和一个附加目标，收摊时一起结算。第 2 天开始有波动：下雨让客流变少、菜价上涨、某个熟客没来。第 3 天房东来收租——账上要凑够房租。钱不够时，随机触发一次"新手保护"：街坊凑钱或老客多给，补上还差的部分（每次有上限，最多两次）；两次之后还差，这一局就提前结束，走进一个结局。完整版之后会加入更多品项、更多街坊和 7 天循环。	第 2 天雨、事件、批量单；第 3 天房租；保护两次
 browser	HeadlessChrome/158.0.0.0
 scene	play	0	title
 scene	play	1	play
@@ -24,31 +30,42 @@ digits	log	11px "DejaVu Sans Mono", Menlo, Consolas, monospace	tabular	0
 digits	log	9px "DejaVu Sans Mono", Menlo, Consolas, monospace	tabular	0
 digits	log	10px "DejaVu Sans Mono", Menlo, Consolas, monospace	tabular	0
 digits	log	12px "DejaVu Sans Mono", Menlo, Consolas, monospace	tabular	0
-measure	step-time	play	0.019	2.800	190
-lane	play	stop	3.2	77
+measure	step-time	play	0.005	0.500	182
+lane	play	stop	3.0	83
 uncaught	play	0
-text	play	canvas	143,460,185,480	31.1	4.09	inside	早点
-text	play	canvas	487,502,521,518	25.5	13.60	inside	小吴
-text	play	canvas	865,22,931,45	36.8	12.63	inside	账 本
+text	play	canvas	145,461,183,479	28.3	4.09	inside	早点
+text	play	canvas	487,502,521,519	25.5	2.42	inside	娟姐
+text	play	canvas	513,381,532,395	25.5	14.51	inside	×2
+text	play	canvas	865,20,936,46	39.6	12.63	inside	账 本
 text	play	canvas	1184,26,1251,43	25.5	4.91	inside	第 1 天
-text	play	canvas	861,69,899,87	28.3	4.91	inside	收入
-text	play	canvas	1181,70,1251,85	28.3	4.29	inside	+¥0.00
-text	play	canvas	861,99,899,117	28.3	4.91	inside	成本
-text	play	canvas	1169,100,1251,115	28.3	5.22	inside	−¥14.00
-text	play	canvas	861,129,898,147	28.3	4.91	inside	毛利
-text	play	canvas	1169,130,1251,145	28.3	12.63	inside	−¥14.00
-text	play	canvas	861,159,899,177	28.3	4.91	inside	剩货
-text	play	canvas	1209,159,1251,177	28.3	4.91	inside	0 份
-text	play	canvas	861,206,1090,223	25.5	12.63	inside	备料 8 份豆浆 / 4 个包子
-text	play	canvas	1177,207,1251,221	25.5	5.22	inside	−¥14.00
-text	play	canvas	861,593,959,611	28.3	12.63	inside	今日 0/10
-text	play	canvas	861,625,1071,643	28.3	4.91	inside	房租 第 3 天 ¥45.00
-text	play	canvas	33,23,180,45	34.0	13.56	inside	手头 ¥16.00
-text	play	canvas	33,61,163,79	28.3	6.05	inside	第 1 天 · 晴
-text	play	canvas	98,666,159,684	28.3	13.21	inside	1 豆浆
-text	play	canvas	249,666,311,684	28.3	13.21	inside	2 包子
-text	play	canvas	366,666,443,683	25.5	6.24	inside	1/2 出餐
-text	play	canvas	33,149,480,168	28.3	5.59	inside	定价、备货，然后开门。每卖一份，账本会多一行。
+text	play	canvas	861,68,903,88	31.1	4.91	inside	收入
+text	play	canvas	1174,69,1251,86	31.1	4.29	inside	+¥7.50
+text	play	canvas	861,100,903,120	31.1	4.91	inside	成本
+text	play	canvas	1160,101,1251,118	31.1	5.22	inside	−¥22.80
+text	play	canvas	861,132,902,152	31.1	4.91	inside	毛利
+text	play	canvas	1160,133,1251,150	31.1	12.63	inside	−¥15.30
+text	play	canvas	861,164,903,184	31.1	4.91	inside	剩货
+text	play	canvas	1205,164,1251,184	31.1	4.91	inside	0 份
+text	play	canvas	861,213,1039,231	28.3	12.63	inside	备料 蛋 8 ×¥1.20
+text	play	canvas	1181,214,1251,229	28.3	5.22	inside	−¥9.60
+text	play	canvas	861,239,1039,257	28.3	12.63	inside	备料 肉 6 ×¥2.20
+text	play	canvas	1169,240,1251,255	28.3	5.22	inside	−¥13.20
+text	play	canvas	861,265,939,283	28.3	12.63	inside	彩票中奖
+text	play	canvas	1169,266,1251,281	28.3	4.29	inside	+¥10.00
+text	play	canvas	861,291,1015,309	28.3	12.63	inside	老陈：蛋肉肠 ×1
+text	play	canvas	1181,292,1251,307	28.3	4.29	inside	+¥7.50
+text	play	canvas	861,592,1013,612	31.1	12.63	inside	今日肠粉 1/10
+text	play	canvas	863,561,899,579	28.3	4.91	inside	口碑
+text	play	canvas	1057,563,1087,577	25.5	12.63	inside	2.5
+text	play	canvas	861,625,1146,643	28.3	4.91	inside	房租 第3天 ¥70.00（还有2天）
+text	play	canvas	33,23,180,45	34.0	6.25	inside	手头 ¥39.70
+text	play	canvas	33,61,223,79	28.3	3.67	inside	第 1 天 · 彩票中奖
+text	play	canvas	33,97,183,115	28.3	3.79	inside	在库 蛋7 · 肉5
+text	play	canvas	72,667,133,684	28.3	11.30	inside	1 蛋肠
+text	play	canvas	207,666,269,684	28.3	11.30	inside	2 肉肠
+text	play	canvas	345,666,427,684	28.3	11.30	inside	3 蛋肉肠
+text	play	canvas	33,149,700,168	28.3	4.01	inside	三样都能卖：定价、备货，然后开门。备太多会剩，备太少会断货赶走客人。
+text	play	canvas	475,543,552,560	31.1	1.76	inside	+¥7.50
 screen	play	drawn
 shot	play	prototypes/zaodian/evidence/play.png
 responds	changed	4

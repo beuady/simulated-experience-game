@@ -4,7 +4,7 @@
 kind: check-run/1
 engine: web
 browser: "HeadlessChrome/158.0.0.0"
-time: "2026-12-13 21:03:27"
+time: "2026-12-13 23:02:04"
 checks:
   - id: boots
     result: pass
@@ -34,7 +34,7 @@ brief_checklist:
   - id: L1
     result: pass
     evidence: "evidence/play.png"
-    item: "**Look:** 2D 低分辨率像素，横屏。蓝灰的清晨街道作底，暖橙与暖白只给食物和人与人；天亮时街上的窗口一盏盏亮起来。账本是一页米白纸、墨字，成交时按下一枚朱红印章。角色是画出来的像素人物，不用 emoji 或纯圆圈。*(inferred (strong))*"
+    item: "**Look:** 2D 低分辨率像素，横屏。清晨的浅蓝天空与暖色地平线作底，街面是亮的、不是夜景；暖橙与暖白只给食物和人与人；天亮时街上的窗口一盏盏亮起来。账本是一页米白纸、墨字，成交时按下一枚朱红印章。角色是画出来的像素人物，不用 emoji 或纯圆圈。*(inferred (strong))*"
   - id: L2
     result: pass
     evidence: "evidence/play.png"
@@ -45,7 +45,7 @@ brief_checklist:
     item: "**View:** 2D · **Camera:** 固定一屏小店（static），不移动、不缩放。*(provisional)*"
   - id: F1
     result: pass
-    evidence: "index.html:331"
+    evidence: "index.html:463"
     item: "3 天日循环：开张前菜单/定价/备料 → 营业出餐 → 收摊对账 → 第 3 天房租；屏幕上同时有今日目标与房租倒计时"
   - id: F2
     result: pass
@@ -53,55 +53,67 @@ brief_checklist:
     item: "账本：同屏显示收入、成本、毛利、剩货，逐笔更新"
   - id: F3
     result: pass
-    evidence: "config.js:16"
-    item: "2 个早餐品项（豆浆、包子），各有成本与售价 *(provisional)*"
+    evidence: "config.js:19"
+    item: "3 个品项（蛋肠、肉肠、蛋肉肠），客人一单会混点几样；蛋肉肠同时消耗一份蛋和一份肉；价格既影响今天的客流，也影响每单口碑，口碑带到明天 *(provisional)*"
   - id: F4
     result: pass
-    evidence: "index.html:253"
-    item: "2 个街坊，其中 1 个有\"具体、会回来、看得见\"的记忆闭环 *(provisional)*"
+    evidence: "index.html:266"
+    item: "备货是一天的赌注：备的是蛋和肉两种原料，库存每晚清零，开门逐项扣成本，卖剩下白花，卖断货客人当场走并掉口碑"
   - id: F5
     result: pass
-    evidence: "index.html:215"
-    item: "随机事件：天气、菜价、幸运事件"
+    evidence: "index.html:366"
+    item: "4 个街坊：王阿姨（送蛋肠）、小李（赊账）、工地老周（第 2 天 5 份批发单）、学生小妹（价格便宜就多买，第 3 天带同学来），各有记忆和回读"
   - id: F6
     result: pass
-    evidence: "index.html:347"
-    item: "新手保护：钱花光时随机发钱或幸运事件，最多 2 次"
+    evidence: "index.html:266"
+    item: "8 种每天事件：晴、雨、隔壁新摊、熟客带朋友、考试周、突然降温、原料断供、城管检查、彩票中奖"
   - id: F7
     result: pass
-    evidence: "index.html:651"
+    evidence: "index.html:547"
+    item: "每日附加目标：零断货 / 卖出量 / 收得干净，收摊时结算"
+  - id: F8
+    result: pass
+    evidence: "index.html:601"
+    item: "新手保护：钱花光时随机发钱或幸运事件，最多 2 次"
+  - id: F9
+    result: pass
+    evidence: "index.html:961"
     item: "结局回读：结尾列出\"第几天做了什么，所以今天是这个样子\""
+  - id: F10
+    result: pass
+    evidence: "index.html:186"
+    item: "开局给摊子起名，名字显示在招牌、账本头和结局里"
   - id: S1
     result: pass
-    evidence: "index.html:559"
+    evidence: "index.html:735"
     item: "账本 · in the slice"
   - id: S2
     result: pass
-    evidence: "index.html:253"
+    evidence: "index.html:366"
     item: "街坊记忆 · thin stand-in（1 个完整闭环，另 1 个最简记忆）"
   - id: S3
     result: pass
-    evidence: "index.html:215"
+    evidence: "index.html:266"
     item: "随机事件 · in the slice"
   - id: S4
     result: pass
-    evidence: "index.html:347"
+    evidence: "index.html:601"
     item: "新手保护 · in the slice"
   - id: S5
     result: pass
-    evidence: "index.html:651"
+    evidence: "index.html:961"
     item: "结局推导 · thin stand-in（3 天小结局 + 回读）"
   - id: M1
     result: pass
     evidence: "evidence/play.png"
-    item: "街上还黑着，店里亮一盏灯。第一天只有两样早餐——你给豆浆和包子定价、决定备多少，开门。第一个客人走进来，点单、付钱；金币从客人身上跳出来，账本立刻多一行\"收入 +6 / 成本 −2\"。他坐下吃，街角第一扇窗亮起来。三十秒后你就明白：每卖出一份，账上多了多少，剩货要扣多少。第一天的目标是卖出 10 份，屏幕角落的数字一点点接近。*(inferred (strong))*"
+    item: "清晨的街上，店里亮一盏灯。第一天有三样菜：蛋肠、肉肠和蛋肉肠——你给三种定价、决定备多少蛋和多少肉，屏幕上的\"预计客流\"跟着你的价格变。开门后第一个客人点了一蛋肠一肉肠；你按 1、再按 2，两笔钱跳进账本。他坐下吃，街角第一扇窗亮起来。三十秒后你就明白：每种赚多少，蛋肉肠要同时吃掉一份蛋和一份肉，价格低了客人会变多。第一天的目标是卖出 10 份肠粉，屏幕角落的数字一点点接近。*(inferred (strong))*"
   - id: C1
     result: pass
-    evidence: "index.html:347"
-    item: "第 2 天开始有波动：下雨让客流变少、菜价上涨、某个熟客没来。第 3 天房东来收租——账上要凑够房租。钱花光时，随机触发一次\"新手保护\"：发一笔小钱或一个幸运事件，最多两次；两次用完后再次亏空，这一局就提前结束，走进一个结局。完整版之后会加入更多品项、更多街坊和 7 天循环。"
+    evidence: "index.html:601"
+    item: "每天开门前的那次备货就是当天的赌注：备多了白花钱，备少了客人在你面前走掉。每天还有一件计划外的事（老周要批发、隔壁开了新摊、突然降温）和一个附加目标，收摊时一起结算。第 2 天开始有波动：下雨让客流变少、菜价上涨、某个熟客没来。第 3 天房东来收租——账上要凑够房租。钱不够时，随机触发一次\"新手保护\"：街坊凑钱或老客多给，补上还差的部分（每次有上限，最多两次）；两次之后还差，这一局就提前结束，走进一个结局。完整版之后会加入更多品项、更多街坊和 7 天循环。"
 measures:
   - id: step-time
-    value: 2.800
+    value: 0.500
     unit: ms
     by: browser
-    detail: "mean 0.019 ms, slowest 2.800 ms, 190 steps"
+    detail: "mean 0.005 ms, slowest 0.500 ms, 182 steps"

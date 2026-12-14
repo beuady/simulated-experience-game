@@ -5,3 +5,7 @@ iteration 4	清晨提亮；订单混合随机；主食换肠粉、豆浆随单�
 iteration 5	修复出餐价格键名导致 NaN；新增启动配置校验、事件日志、写钱检查与 ?debug 面板	errors: none	evidence/iteration-5-play.png
 iteration 6	新增蛋肠/肉肠两种主食；价格弹性影响客流；口碑影响客流；第3天进价上涨；开张前显示预计客流	errors: none	evidence/iteration-6-prep.png; evidence/iteration-6-play.png; evidence/iteration-6-small.png
 iteration 7	豆浆改为随单自动送，移除少糖开关与主动出豆浆的交互	errors: none	evidence/iteration-7-play.png
+iteration 8	备货变成每日赌注：库存每晚清零、开门逐项扣成本、剩货白花、断货赶客；价格进入每单口碑并带到明天	errors: none	evidence/iteration-8-prep.png; evidence/iteration-8-service.png; evidence/iteration-8-settle.png; evidence/iteration-8-overstock.png
+iteration 9	去掉豆浆，商品改为蛋肠/肉肠/蛋肉肠三种；各自定价备货，按键 1/2/3；收摊显示三样销量	errors: none	evidence/iteration-9-prep.png; evidence/iteration-9-service.png; evidence/iteration-9-settle.png; evidence/iteration-9-overstock.png
+iteration 10	改为原料制：备货只有蛋和肉，蛋肉肠同时消耗各一份；断货写明缺蛋或缺肉；起步钱与初始备货上调	errors: none	evidence/iteration-10-prep.png; evidence/iteration-10-service.png; evidence/iteration-10-settle.png; evidence/iteration-10-overstock.png
+iteration 11	街坊扩到 4 个（老周批发单、学生小妹价格敏感）；8 种每天事件；每日附加目标；账外收支单独标记	errors: none	evidence/iteration-11-prep.png; evidence/iteration-11-service.png; evidence/iteration-11-settle.png; evidence/iteration-11-event.png
