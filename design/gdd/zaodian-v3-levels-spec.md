@@ -16,18 +16,19 @@
 | 3 | 评价体系 | **账本 3 印章制（1–3 印）**；1-1 第三印定为 **「3 天里至少 1 天全天零断货」（`nostock_days_min: 1`）**，已通过 200-seed sim 验证（详见 §3.2） |
 | 4 | 1-5 事件 | 新增事件 **`rush_hour`（早高峰波峰）**，不复用 `delivery_late`（详见 §4.1.2） |
 | 5 | 手感调平 | 当前 12s 耐心下好打法零断货仅 32.7%、离开 17.4%；**M1 将全局默认 `patience` 从 `12.0` 上调至 `14.0`**（实测零断货升至 51.7%、离开降至 13.5%，详见 §5） |
+| 6 | 品项渐进开放 | **前期只开 3 基础品项**（降难度）：1-1 ~ 1-3 仅开放 `egg / meat / mixed`；1-4 解锁 `double_egg`；1-5 解锁 `double_meat`；1-6 全 5 品项。数据上由各关 `unlocked_items` 表达，**禁止用全局 `available_from_day` 硬编码** |
 
 ---
 
 ## 1. 第一章六关总表（「老街这一月」）
 
-| 关 | 关名 | 新元素（每关仅 +1） | 可用品项 / 街坊 / 事件池 | 主目标（第 1 印） | 第 2 印「账顺」 | 第 3 印「街坊夸 / 稳当」 | 难度 | 新增内容 |
+| 关 | 关名 | 新元素（每关仅 +1） | 可用品项（`unlocked_items`） / 街坊 / 事件池 | 主目标（第 1 印） | 第 2 印「账顺」 | 第 3 印「街坊夸 / 稳当」 | 难度 | 新增内容 |
 |---|---|---|---|---|---|---|---|---|
-| **1-1** | **清晨开张**（教学 1） | 蒸笼与打包出餐循环 | 品项：`egg, meat`<br>街坊：无<br>事件：全 `clear` | **销量**：3 天累计卖出 ≥ 24 份（免房租） | 收摊余钱 ≥ ¥55 | **3 天里至少 1 天全天零断货**（`nostock_days_min: 1`） | ★☆☆☆☆ | 0 |
-| **1-2** | **雨天与王阿姨**（教学 2） | 天气预报 + 街坊预留（王阿姨） | 品项：`egg, meat`<br>街坊：`wang`<br>事件：D1 `clear` / D2 固定 `rain` / D3 `clear` | **交租 + 街坊**：交租 ¥80 且王阿姨承诺兑现 | 交租后余钱 ≥ ¥20 | 王阿姨承诺 0 违约且兑现 | ★★☆☆☆ | 0 |
-| **1-3** | **考试周的蛋肉肠** | 复合品项 `mixed`（4s、双原料） | 品项：`+ mixed`（共 3）<br>街坊：`wang, student`<br>事件：`+ exam, cold` | **口碑**：第 3 天收摊口碑 ≥ 3.3 且不破产（软租 ¥60） | 交租后余钱 ≥ ¥25 | 街坊 0 违约且兑现 ≥ 1 项 | ★★★☆☆ | 0 |
-| **1-4** | **工地大单与每日立誓** | 每日承诺三选一（走量/毛利/零断货） | 品项：前 3 品项<br>街坊：`+ zhou, li`<br>事件：`+ friends` | **连续零断货**：3 天内连续 2 天全天零断货 + 交租 ¥85 | 达成每日承诺 ≥ 2 次 | 街坊 0 违约且兑现 ≥ 1 项 | ★★★☆☆ | 0 |
-| **1-5** | **早高峰风波** | 高毛利双料（`double_egg, double_meat`）+ 限时事件 `rush_hour` | 品项：全 5 品项<br>街坊：前 4 位全员<br>事件：`+ rush_hour, supply, inspection, rival` | **限时 + 毛利**：扛过 D2 `rush_hour`（当日不破产且失客 ≤ 3）且 3 天累计毛利 ≥ ¥165（交租 ¥95） | 交租后余钱 ≥ ¥30 | 街坊 0 违约且兑现 ≥ 2 项 | ★★★★☆ | 1（`rush_hour`） |
+| **1-1** | **清晨开张**（教学 1） | 蒸笼与打包出餐循环 | 品项：`egg, meat, mixed`（3 基础）<br>街坊：无<br>事件：全 `clear` | **销量**：3 天累计卖出 ≥ 24 份（免房租） | 收摊余钱 ≥ ¥55 | **3 天里至少 1 天全天零断货**（`nostock_days_min: 1`） | ★☆☆☆☆ | 0 |
+| **1-2** | **雨天与王阿姨**（教学 2） | 天气预报 + 街坊预留（王阿姨） | 品项：`egg, meat, mixed`（3 基础）<br>街坊：`wang`<br>事件：D1 `clear` / D2 固定 `rain` / D3 `clear` | **交租 + 街坊**：交租 ¥80 且王阿姨承诺兑现 | 交租后余钱 ≥ ¥20 | 王阿姨承诺 0 违约且兑现 | ★★☆☆☆ | 0 |
+| **1-3** | **考试周与每日立誓** | 每日承诺三选一（走量/毛利/零断货） | 品项：`egg, meat, mixed`（3 基础）<br>街坊：`wang, student`<br>事件：`+ exam, cold` | **口碑**：第 3 天收摊口碑 ≥ 3.3 且不破产（软租 ¥60） | 达成每日承诺 ≥ 2 次 | 街坊 0 违约且兑现 ≥ 1 项 | ★★★☆☆ | 0 |
+| **1-4** | **工地大单与双蛋肠** | **解锁双蛋肠 `double_egg`**（5s 蒸制、双蛋高毛利） | 品项：`+ double_egg`（4 品项）<br>街坊：`+ zhou, li`<br>事件：`+ friends` | **连续零断货**：3 天内连续 2 天全天零断货 + 交租 ¥85 | 交租后余钱 ≥ ¥25 | 街坊 0 违约且兑现 ≥ 1 项 | ★★★☆☆ | 0 |
+| **1-5** | **早高峰与双肉肠** | **解锁双肉肠 `double_meat`**（配 D2 `rush_hour` 限时波峰） | 品项：`+ double_meat`（全 5 品项）<br>街坊：前 4 位全员<br>事件：`+ rush_hour, supply, inspection, rival` | **限时 + 毛利**：扛过 D2 `rush_hour`（当日不破产且失客 ≤ 3）且 3 天累计毛利 ≥ ¥165（交租 ¥95） | 交租后余钱 ≥ ¥30 | 街坊 0 违约且兑现 ≥ 2 项 | ★★★★☆ | 1（`rush_hour`） |
 | **1-6** | **老街月考**（章节终局） | 口头记忆街坊「夜班护士小陈」（不占正式承诺位、断货即流失） | 品项：全 5 品项<br>街坊：全 5 位（含 `chen`）<br>事件：全池 | **综合终局**：交租 ¥115 + 街坊兑现 ≥ 2 项 + 口碑 ≥ 3.5（通关结算章节 5 结局） | 达成每日承诺 ≥ 2 次 | 街坊 0 违约且小陈未流失（`chen_met`） | ★★★★★ | 1（`chen`） |
 
 ---
@@ -105,7 +106,8 @@ M1 范围：**关卡框架 + 目标判定器 + 快照/结转 + 印章判定 + �
 #### 4.1.1 向后兼容约定
 - `content.json` 顶层 `schema_version` 升为 `2`；
 - `main.gd` 加载 `chapters`：若存在且非空，默认进入关卡模式；若缺失（或传 `--legacy`），自动回退旧版 3 天单局，保证旧回归与调试脚本不崩。
-- 复用 v2.2 Delta 的 6 个 hook（`_orderable_items()`、`_can_steam()`、`_build_customers()` 等）：关卡加载时，`_orderable_items()` 直接返回 `current_level.unlocked_items`（M-D 接入主推后再与 `main_push` 求交集）。
+- 复用 v2.2 Delta 的 6 个 hook（`_orderable_items()`、`_can_steam()`、`_build_customers()` 等）：关卡加载时，`_orderable_items()` **必须直接返回 `current_level.unlocked_items`**（M-D 接入主推后再与 `main_push` 求交集）；**严禁使用 `items[].available_from_day` 做全局硬编码**（`available_from_day` 仅在旧单局 `--legacy` 回退时生效，关卡模式下忽略）。
+- 顾客点单权重在 `_orderable_items()` 子集内自动归一化；未在 `unlocked_items` 中的品项（如 1-1 ~ 1-3 的 `double_egg / double_meat`）在 PREP 价格行隐藏、营业中按键 4/5 no-op 且不会出现在顾客订单与提示文案中。
 
 #### 4.1.2 M1 前 3 关 + 1-5 新事件 `rush_hour` 完整配置
 
@@ -157,7 +159,7 @@ M1 范围：**关卡框架 + 目标判定器 + 快照/结转 + 印章判定 + �
         "start_money_min": 4000,
         "start_money_max": 6500,
         "rent": 0,
-        "unlocked_items": ["egg", "meat"],
+        "unlocked_items": ["egg", "meat", "mixed"],
         "enabled_guests": [],
         "enable_daily_commitments": false,
         "enable_forecast": false,
@@ -184,7 +186,7 @@ M1 范围：**关卡框架 + 目标判定器 + 快照/结转 + 印章判定 + �
         "start_money_min": 3800,
         "start_money_max": 6500,
         "rent": 8000,
-        "unlocked_items": ["egg", "meat"],
+        "unlocked_items": ["egg", "meat", "mixed"],
         "enabled_guests": ["wang"],
         "enable_daily_commitments": false,
         "enable_forecast": true,
@@ -203,10 +205,10 @@ M1 范围：**关卡框架 + 目标判定器 + 快照/结转 + 印章判定 + �
       {
         "id": "1-3",
         "index": 3,
-        "title": "考试周的蛋肉肠",
-        "subtitle": "蛋肉双拼上菜单，攒出好口碑",
+        "title": "考试周与每日立誓",
+        "subtitle": "选定每日承诺，攒出好口碑",
         "is_tutorial": false,
-        "new_element_tag": "复合品项：蛋肉肠（4s）",
+        "new_element_tag": "每日承诺三选一",
         "days": 3,
         "start_money_base": 4000,
         "start_money_min": 3800,
@@ -214,7 +216,7 @@ M1 范围：**关卡框架 + 目标判定器 + 快照/结转 + 印章判定 + �
         "rent": 6000,
         "unlocked_items": ["egg", "meat", "mixed"],
         "enabled_guests": ["wang", "student"],
-        "enable_daily_commitments": false,
+        "enable_daily_commitments": true,
         "enable_forecast": true,
         "event_pools": { "1": ["exam", "clear"], "2": ["cold", "exam"], "3": ["clear", "cold"] },
         "balance_overrides": { "customers": 12 },
@@ -223,7 +225,7 @@ M1 范围：**关卡框架 + 目标判定器 + 快照/结转 + 印章判定 + �
           { "type": "rent_paid", "target": 1, "label": "第 3 天交上 ¥60 房租" }
         ],
         "stamp_rules": {
-          "stamp2": { "type": "min_end_cash", "target": 2500, "label": "交租后余钱 ≥ ¥25" },
+          "stamp2": { "type": "daily_commit_done_min", "target": 2, "label": "达成每日承诺 ≥ 2 次" },
           "stamp3": { "type": "guest_zero_breach_and_min", "target": 1, "label": "街坊 0 违约且兑现 ≥ 1 项" }
         },
         "unlocks_next": ["1-4"]
@@ -265,7 +267,7 @@ M1 范围：**关卡框架 + 目标判定器 + 快照/结转 + 印章判定 + �
 | `guest_zero_breach_and_min` | `summary.guest_broken.is_empty() and summary.guest_fulfilled.size() >= int(goal.target)` | M1 |
 | `nostock_streak` | `summary.nostock_streak_max >= int(goal.target)` | M2 |
 | `total_gross` | `summary.total_gross >= int(goal.target)` | M2 |
-| `daily_commit_done_min` | `summary.daily_commit_done >= int(goal.target)` | M2 |
+| `daily_commit_done_min` | `summary.daily_commit_done >= int(goal.target)` | M1（1-3 第 2 印） |
 | `guest_fulfilled_min` | `summary.guest_fulfilled.size() >= int(goal.target)` | M2 |
 | `event_survived` | `summary.event_days.has(goal.event_id) and survived and stockouts <= goal.max_stockouts` | M2 |
 
@@ -301,8 +303,8 @@ M1 范围：**关卡框架 + 目标判定器 + 快照/结转 + 印章判定 + �
 1. **立即纳入 M1**：将 `data/balance.json` 中的 `patience` 从 `12.0` 调整为 **`14.0`**。
    - 效果：`r_late`（来不及）占比从 40.2% 骤降到 24.1%，好打法零断货率从 32.7% 提升至 51.7%，离开率从 17.4% 降至 13.5%，同时差打法仍保持 5.5% 交租（区分度完整）。
 2. **M1 分关验证**：`econ_sim.gd` 新增 `--level=1-1|1-2|1-3` 与 `--campaign`（1-1→1-3 串联跑结转）开关：
-   - 1-1 / 1-2 / 1-3 因为只开放 2–3 个品项、客流 10–12 人，在 `patience = 14.0` 下好打法通关率目标 **≥85%**、1-1 教学第三印（`nostock_days_min: 1`）达成率目标 **≥80%**；
-   - 若 M2 全 5 品项关卡（1-4 ~ 1-6）实测好打法零断货仍略低于 55%，再将 `patience` 从 `14.0` 微调至 `15.0`（或仅把双料蒸时从 5s 微调至 4.5s）。
+   - 1-1 / 1-2 / 1-3 均只开放 3 个基础品项（`egg / meat / mixed`，蒸时仅 3–4s，无 5s 双料与双倍单一原料抢料压力），在 `patience = 14.0` 下好打法通关率目标 **≥85%**、1-1 教学第三印（`nostock_days_min: 1`）达成率目标 **≥80%**；
+   - 1-4 解锁 `double_egg`、1-5 解锁 `double_meat` 后单份蒸时拉长至 5s 且单一原料消耗翻倍，构成中后段真正的难度阶梯；若 M2 全 5 品项关卡（1-5 / 1-6）实测好打法零断货仍略低于 55%，再将 `patience` 从 `14.0` 微调至 `15.0`（或仅把双料蒸时从 5s 微调至 4.5s）。
 
 ---
 
@@ -310,9 +312,10 @@ M1 范围：**关卡框架 + 目标判定器 + 快照/结转 + 印章判定 + �
 
 ### M1（框架 + 前 3 关 + 手感调平）—— 约 5.5 人日
 - [ ] `data/balance.json`：`patience` 12.0 → 14.0
-- [ ] `data/content.json`：升至 `schema_version: 2`，写入 `carryover`、`rush_hour` 事件定义与 1-1 ~ 1-3 配置
-- [ ] `src/level_goals.gd`：实现 M1 所需的 7 种目标类型与 0–3 印判定及进度文本
-- [ ] `src/main.gd`：`LevelManager` 参数覆写、30% 结转公式、`pre_snapshot` 失败重试、重玩不覆盖主进度、旧单局回退
+- [ ] `data/content.json`：升至 `schema_version: 2`，写入 `carryover`、`rush_hour` 事件定义与 1-1 ~ 1-3 配置（均仅开 `egg / meat / mixed`）
+- [ ] `src/level_goals.gd`：实现 M1 所需的 8 种目标类型（含 `daily_commit_done_min`）与 0–3 印判定及进度文本
+- [ ] `src/main.gd`：`LevelManager` 参数覆写（`_orderable_items()` 严格读 `level.unlocked_items`，忽略全局 `available_from_day`）、30% 结转公式、`pre_snapshot` 失败重试、重玩不覆盖主进度、旧单局回退
+- [ ] 品项隔离 AC：1-1 ~ 1-3 PREP 不显示双蛋/双肉价格行、营业中按键 4/5 no-op、顾客不点双蛋/双肉；1-4 仅解锁 `double_egg`；1-5 解锁 `double_meat`；1-6 全 5 品项
 - [ ] `src/ui/game_ui.gd`：最简关卡选择页、关内目标进度栏、关末 3 印结算卡（1280×720 与 844×390 通过）
 - [ ] `tools/econ_sim.gd`：支持 `--level` 与 `--campaign`，跑出 1-1 ~ 1-3 200-seed 验收表
 
