@@ -96,3 +96,13 @@
 - 先 `git status` 确认；只 `git add <自己的路径>`，**禁止 `git add -A`**。
 - 提交信息前缀：`art:` / `design:` / `docs:` / `coord:`。
 - 同一工作区多人提交时按文件归属串行；遇到 `index.lock` 等待几秒重试，不 reset/stash/checkout 别人的改动。
+
+## 验收规范（2026-12-14 起）
+
+验收优先用文本断言，不靠模型读图。完整协议见 `docs/architecture/verify-protocol.md`。
+
+- 每轮第一条验收命令是 `tools/verify.sh`（待实现）：headless、不产图、输出 `PASS/FAIL` 行；失败带字段级差异。
+- 逻辑/数值/流程/经济改动：用 `--dump-state` 状态 JSON + 断言、econ_sim 表格、日志断言；不读图。
+- UI 改动用 golden 逐字节对比；预期变化就 freeze。
+- 只有「布局溢出、配色/像素风、动效手感」三类才读图，且最多 1 张；单次验收读图上限 2 张。
+- 执行层回报只贴 PASS/FAIL 与关键字段，不贴整份 JSON、不贴图。
