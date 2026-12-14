@@ -980,15 +980,11 @@ func _do_open_shop() -> void:
 		return
 	money -= total
 	cost += total
-	var rows := [["蛋", "stock_egg", "egg"], ["肉", "stock_meat", "meat"]]
-	for row in rows:
-		var n: int = int(get(row[1]))
-		if n > 0:
-			_line("备料 %s %d ×%s" % [row[0], n, _yuan(_unit_cost(row[2]))], -n * _unit_cost(row[2]))
-	if c == 0:
+	# 营业账本只留一行成本，把位置让给逐笔流水。
+	if total > 0:
+		_line("备料 + 出摊", -total)
+	else:
 		_line("没有备货，直接开门", 0)
-	if daily > 0:
-		_line("出摊成本（餐盒 · 煤气）", -daily)
 	var fee := int(morning_event.get("fee", 0))
 	if fee > 0:
 		money -= fee
@@ -1891,9 +1887,22 @@ func _draw_street(dim: bool) -> void:
 	_draw_sky(vw, 440.0)
 	var blds := [[0, 184, 144], [144, 244, 112], [256, 144, 172], [428, 284, 124], [552, 208, 148], [700, 264, 116]]
 	for b in blds:
-		draw_rect(Rect2(b[0], 440 - b[1], b[2], b[1]), C_BLDG)
-		draw_rect(Rect2(b[0], 440 - b[1], b[2], 6), Color("#26334a"))
-		draw_rect(Rect2(b[0], 440 - b[1] + 18, b[2], 2), Color(0.12, 0.16, 0.24, 0.55))
+		var top: float = 440.0 - float(b[1])
+		draw_rect(Rect2(b[0], top, b[2], b[1]), C_BLDG)
+		draw_rect(Rect2(b[0], top, b[2], 6), Color("#26334a"))
+		# 重复元素 1：窗台线
+		draw_rect(Rect2(b[0], top + 18, b[2], 2), Color(0.12, 0.16, 0.24, 0.55))
+		# 重复元素 2：空调外机
+		draw_rect(Rect2(b[0] + b[2] - 34, top + 40, 20, 13), Color("#56657a"))
+		draw_rect(Rect2(b[0] + b[2] - 34, top + 40, 20, 13), Color("#2a3748"), false, 1.0)
+		draw_rect(Rect2(b[0] + b[2] - 34, top + 45, 12, 1), Color("#3e4c61"))
+		# 重复元素 3：晾衣杆
+		if int(b[2]) >= 144:
+			var ly := top + 78.0
+			draw_line(Vector2(b[0] + 10, ly), Vector2(b[0] + b[2] - 10, ly), Color("#2a3748"), 1.0)
+			var cloths := [Color("#c8402a"), Color("#f2e8d5"), Color("#2f7f8a")]
+			for j in range(3):
+				draw_rect(Rect2(b[0] + 22 + j * 26, ly + 1, 11, 13), cloths[j])
 	var wins := [[28, 304], [68, 304], [28, 356], [68, 356], [172, 264], [172, 316], [292, 244], [328, 244], [292, 300], [444, 224], [480, 224], [444, 284], [576, 264], [612, 264], [732, 236], [768, 236]]
 	for i in range(wins.size()):
 		var on := i < windows_lit
@@ -1903,8 +1912,34 @@ func _draw_street(dim: bool) -> void:
 	_draw_light_pool()
 	_draw_cart()
 	_draw_windows_glow()
+	if weather == "rain":
+		_draw_rain(vw)
 	if dim:
 		draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), Color(0.04, 0.07, 0.11, 0.22))
+
+## 雨天：两层斜雨线 + 地面反光条（t 在截图时冻结，保证可复现）。
+func _draw_rain(vw: float) -> void:
+	var layers := [
+		{"n": 44, "len": 12.0, "alpha": 0.10, "speed": 620.0, "dx": 0.32},
+		{"n": 30, "len": 22.0, "alpha": 0.16, "speed": 980.0, "dx": 0.36},
+	]
+	for layer in layers:
+		var n := int(layer["n"])
+		var ln := float(layer["len"])
+		var speed := float(layer["speed"])
+		var dx := float(layer["dx"])
+		for i in range(n):
+			var x := fmod(float(i) * 37.0 + t * 70.0, vw + 40.0) - 20.0
+			var y := fmod(float(i) * 53.0 + t * speed, 760.0) - 20.0
+			draw_line(Vector2(x, y), Vector2(x - ln * dx, y + ln), Color(0.82, 0.88, 0.95, float(layer["alpha"])), 1.0)
+	# 地面反光：横向湿光条
+	for i in range(8):
+		var ry := 500.0 + float(i) * 20.0
+		var rx := 120.0 + float((i * 137) % 640)
+		var rw := 90.0 + float((i * 41) % 110)
+		draw_rect(Rect2(rx, ry, rw, 2), Color(0.85, 0.9, 1.0, 0.05))
+	for i in range(3):
+		draw_rect(Rect2(200.0 + i * 150.0, 560, 40, 60), Color(0.85, 0.9, 1.0, 0.03))
 
 func _draw_sky(vw: float, h: float) -> void:
 	# 3 段渐变：冷顶 → 中间灰蓝 → 地平暖带

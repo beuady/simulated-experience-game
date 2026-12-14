@@ -17,7 +17,6 @@ var root: Control
 var hud: VBoxContainer
 var hud_money: Label
 var hud_day: Label
-var hud_stock: Label
 
 var ledger: PanelContainer
 var ledger_vbox: VBoxContainer
@@ -33,6 +32,7 @@ var prep_box: VBoxContainer
 var prep_footer: VBoxContainer
 var item_rows: Array = []
 var field_rows: Array = []
+var group_rules: Array = []
 var commit_buttons: Array = []
 var commit_desc: Label
 var commit_hint: Label
@@ -175,6 +175,23 @@ func _button(s: String, variation: StringName, cb: Callable) -> Button:
 	b.pressed.connect(cb)
 	return b
 
+## 品项分组：1px 分隔线 + 上下留白（约 17px，落在 16–24px 区间）。
+func _group_rule() -> VBoxContainer:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 6)
+	var top := Control.new()
+	top.custom_minimum_size = Vector2(0, 2)
+	var line := ColorRect.new()
+	line.color = Palette.RULE
+	line.custom_minimum_size = Vector2(0, 1)
+	var bottom := Control.new()
+	bottom.custom_minimum_size = Vector2(0, 2)
+	box.add_child(top)
+	box.add_child(line)
+	box.add_child(bottom)
+	group_rules.append({"box": box, "top": top, "bottom": bottom})
+	return box
+
 func _spacer() -> Control:
 	var c := Control.new()
 	c.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -199,10 +216,8 @@ func _build_hud() -> void:
 	root.add_child(hud)
 	hud_money = _label("", &"HudBig")
 	hud_day = _label("", &"HudSub")
-	hud_stock = _label("", &"HudSub")
 	hud.add_child(hud_money)
 	hud.add_child(hud_day)
-	hud.add_child(hud_stock)
 
 func _build_ledger() -> void:
 	ledger = PanelContainer.new()
@@ -324,6 +339,8 @@ func _build_ledger() -> void:
 	var fi := 0
 	for it in main.items:
 		var id := String(it.get("id", ""))
+		if fi > 0:
+			prep_box.add_child(_group_rule())
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
 		var accent := ColorRect.new()
@@ -353,6 +370,7 @@ func _build_ledger() -> void:
 		prep_box.add_child(row)
 		field_rows.append({"accent": accent, "label": nm, "value": val, "minus": minus, "plus": plus, "icon": icon, "cost": cost})
 		fi += 1
+	prep_box.add_child(_group_rule())
 	for ing in [["egg", "蛋"], ["meat", "肉"]]:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
@@ -443,9 +461,9 @@ func _build_service() -> void:
 		tv.add_theme_constant_override("separation", 0)
 		var icon := _icon_rect(id, 24)
 		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		var tc := _label("0", &"Item")
+		var tc := _label("0 份", &"Item")
 		tc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var tn := _label(String(it.get("short", "")), &"Micro")
+		var tn := _label(String(it.get("name", "")), &"Micro")
 		tn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tv.add_child(icon)
 		tv.add_child(tc)
@@ -742,7 +760,12 @@ func _sync_scale(force: bool) -> void:
 	for row in field_rows:
 		row["minus"].custom_minimum_size = Vector2(32, 24) * ui
 		row["plus"].custom_minimum_size = Vector2(32, 24) * ui
-	open_button.custom_minimum_size.y = 52.0 * ui
+	open_button.custom_minimum_size.y = 48.0 if comp else 52.0 * ui
+	for g in group_rules:
+		var gb: VBoxContainer = g["box"]
+		gb.add_theme_constant_override("separation", 1 if comp else 6)
+		g["top"].custom_minimum_size = Vector2(0, 1 if comp else 2)
+		g["bottom"].custom_minimum_size = Vector2(0, 1 if comp else 2)
 	if settle_card != null:
 		var ch := 370.0 if comp else 620.0
 		settle_card.custom_minimum_size = Vector2(760, ch)
@@ -810,7 +833,6 @@ func refresh() -> void:
 func _refresh_hud() -> void:
 	hud_money.text = "手头 %s" % main._yuan(main.money)
 	hud_day.text = "第 %d 天 · %s" % [main.day, main.morning_event.get("name", "晴")]
-	hud_stock.text = "在库 蛋%d · 肉%d" % [main.stock_egg, main.stock_meat]
 
 func _refresh_header() -> void:
 	header_name.text = String(main.shop_name)
@@ -917,7 +939,7 @@ func _refresh_service() -> void:
 	for entry in stock_tiles:
 		var id := String(entry["id"])
 		var n: int = main._can_make(id)
-		entry["count"].text = str(n)
+		entry["count"].text = "%d 份" % n
 		entry["count"].add_theme_color_override("font_color", Palette.BAD if n <= 0 else Palette.INK)
 		entry["tile"].add_theme_stylebox_override("panel", tile_style_low if n <= 1 else tile_style)
 	stock_can.text = "可卖 蛋 %d · 肉 %d" % [int(main.sellable_egg()), int(main.sellable_meat())]
