@@ -2,6 +2,7 @@ name: Release
 
 # 只有以 v 开头的 tag 才会触发；普通提交不触发。
 # tag 本身即发版标记，因此额外校验 vX.Y.Z（允许 -beta.1 之类后缀），不匹配直接失败。
+# 每次发版同时导出 Windows x86_64 与 macOS universal，两个 zip 一起挂到 Release。
 on:
   push:
     tags: ['v*']
@@ -18,10 +19,10 @@ env:
   GODOT_STATUS: stable
 
 jobs:
-  release-windows:
-    name: Release Windows x86_64
+  validate:
+    name: Validate tag
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
 
     steps:
       - name: Validate tag
@@ -34,6 +35,13 @@ jobs:
             exit 1
           fi
 
+  release-windows:
+    name: Release Windows x86_64
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
       - name: Checkout
         uses: actions/checkout@v4
 
@@ -82,6 +90,115 @@ jobs:
           (cd build/windows && zip -9 -r "../EarlyBreakfast-${GITHUB_REF_NAME}-windows-x86_64.zip" .)
           ls -lh "${zipfile}"
 
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-windows
+          path: build/EarlyBreakfast-${{ github.ref_name }}-windows-x86_64.zip
+          if-no-files-found: error
+
+  release-macos:
+    name: Release macOS universal
+    needs: validate
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Check macOS export preset
+        run: |
+          set -euo pipefail
+          # 预设由仓库提供；缺失说明这个 tag 早于 macOS 支持，直接失败而不是静默跳过。
+          grep -q '^platform="macOS"' export_presets.cfg
+
+      - name: Enable ETC2/ASTC import
+        run: |
+          set -euo pipefail
+          # universal/arm64 导出要求项目启用 ETC2 ASTC 纹理导入。只改 CI 工作区，
+          # 不提交回仓库。
+          if ! grep -q '^textures/vram_compression/import_etc2_astc=true' project.godot; then
+            sed -i '/^\[rendering\]$/a textures/vram_compression/import_etc2_astc=true' project.godot
+          fi
+          grep -A2 '^\[rendering\]$' project.godot
+
+      - name: Download Godot ${{ env.GODOT_VERSION }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 -o godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-${GODOT_STATUS}/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64" "${RUNNER_TEMP}/godot"
+          chmod +x "${RUNNER_TEMP}/godot"
+          "${RUNNER_TEMP}/godot" --version
+
+      - name: Install export templates
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 -o templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-${GODOT_STATUS}/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_export_templates.tpz"
+          mkdir -p unpack
+          unzip -q templates.tpz -d unpack
+          dest="${HOME}/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_STATUS}"
+          mkdir -p "${dest}"
+          cp -R unpack/templates/. "${dest}/"
+          ls "${dest}" | grep -E '^(macos|version)' || true
+
+      - name: Import project
+        run: |
+          set -euo pipefail
+          "${RUNNER_TEMP}/godot" --headless --path . --import
+
+      - name: Export release
+        run: |
+          set -euo pipefail
+          mkdir -p build/macos
+          "${RUNNER_TEMP}/godot" --headless --path . --export-release "macOS" build/macos/EarlyBreakfast.zip
+          ls -lh build/macos
+          unzip -l build/macos/EarlyBreakfast.zip | head -20
+
+      - name: Verify universal binary
+        run: |
+          set -euo pipefail
+          unzip -q -o build/macos/EarlyBreakfast.zip -d build/macos/unpacked
+          exe="$(find build/macos/unpacked -path '*/Contents/MacOS/*' -type f | head -1)"
+          echo "executable: ${exe}"
+          file "${exe}"
+          if ! file "${exe}" | grep -q 'universal binary'; then
+            echo "::error::导出的可执行文件不是 universal（x86_64 + arm64）二进制。"
+            exit 1
+          fi
+
+      - name: Package zip
+        run: |
+          set -euo pipefail
+          zipfile="build/EarlyBreakfast-${GITHUB_REF_NAME}-macos-universal.zip"
+          cp build/macos/EarlyBreakfast.zip "${zipfile}"
+          ls -lh "${zipfile}"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-macos
+          path: build/EarlyBreakfast-${{ github.ref_name }}-macos-universal.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish Release
+    needs: [release-windows, release-macos]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
       - name: Create Release
         uses: softprops/action-gh-release@v2
         with:
@@ -90,5 +207,5 @@ jobs:
           generate_release_notes: true
           # 带后缀的 tag（如 v0.1.0-beta.1）标为预发布
           prerelease: ${{ contains(github.ref_name, '-') }}
-          files: build/EarlyBreakfast-${{ github.ref_name }}-windows-x86_64.zip
+          files: dist/*.zip
           fail_on_unmatched_files: true

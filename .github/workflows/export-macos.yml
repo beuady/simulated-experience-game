@@ -1,0 +1,114 @@
+name: Export macOS
+
+# 手动触发：从指定 ref（默认 Release tag v0.1.0）导出 macOS universal 包。
+# 产物不签名、不公证（无 Apple 证书），下载后需右键「打开」或
+# xattr -dr com.apple.quarantine 才能运行。
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 要构建的 tag 或分支
+        required: true
+        default: v0.1.0
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: export-macos-${{ inputs.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.7.2
+  GODOT_STATUS: stable
+
+jobs:
+  export-macos:
+    name: Export macOS universal (${{ inputs.ref }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout ${{ inputs.ref }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 0
+
+      - name: Ensure macOS export preset
+        run: |
+          set -euo pipefail
+          # 早期 tag（如 v0.1.0）早于 macOS 预设：从发起本次 workflow 的 ref 取
+          # export_presets.cfg，只替换这一个文件，游戏代码仍严格来自被构建的 ref。
+          if ! grep -q '^platform="macOS"' export_presets.cfg; then
+            git fetch --no-tags origin "${GITHUB_REF}"
+            git show FETCH_HEAD:export_presets.cfg > export_presets.cfg
+          fi
+          grep -q '^platform="macOS"' export_presets.cfg
+
+      - name: Enable ETC2/ASTC import
+        run: |
+          set -euo pipefail
+          # universal/arm64 导出要求项目启用 ETC2 ASTC 纹理导入。只改 CI 工作区，
+          # 不提交回仓库；仓库里的 project.godot 保持与游戏代码一致。
+          if ! grep -q '^textures/vram_compression/import_etc2_astc=true' project.godot; then
+            sed -i '/^\[rendering\]$/a textures/vram_compression/import_etc2_astc=true' project.godot
+          fi
+          grep -A2 '^\[rendering\]$' project.godot
+
+      - name: Download Godot ${{ env.GODOT_VERSION }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 -o godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-${GODOT_STATUS}/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64" "${RUNNER_TEMP}/godot"
+          chmod +x "${RUNNER_TEMP}/godot"
+          "${RUNNER_TEMP}/godot" --version
+
+      - name: Install export templates
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 -o templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-${GODOT_STATUS}/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_export_templates.tpz"
+          mkdir -p unpack
+          unzip -q templates.tpz -d unpack
+          dest="${HOME}/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_STATUS}"
+          mkdir -p "${dest}"
+          cp -R unpack/templates/. "${dest}/"
+          ls "${dest}" | grep -E '^(macos|version)' || true
+
+      - name: Import project
+        run: |
+          set -euo pipefail
+          "${RUNNER_TEMP}/godot" --headless --path . --import
+
+      - name: Export release
+        run: |
+          set -euo pipefail
+          mkdir -p build/macos
+          "${RUNNER_TEMP}/godot" --headless --path . --export-release "macOS" build/macos/EarlyBreakfast.zip
+          ls -lh build/macos
+          unzip -l build/macos/EarlyBreakfast.zip | head -20
+
+      - name: Verify universal binary
+        run: |
+          set -euo pipefail
+          unzip -q -o build/macos/EarlyBreakfast.zip -d build/macos/unpacked
+          exe="$(find build/macos/unpacked -path '*/Contents/MacOS/*' -type f | head -1)"
+          echo "executable: ${exe}"
+          file "${exe}"
+          if ! file "${exe}" | grep -q 'universal binary'; then
+            echo "::error::导出的可执行文件不是 universal（x86_64 + arm64）二进制。"
+            exit 1
+          fi
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EarlyBreakfast-macos-universal
+          path: build/macos/EarlyBreakfast.zip
+          if-no-files-found: error
