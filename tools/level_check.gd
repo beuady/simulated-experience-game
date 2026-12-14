@@ -285,8 +285,9 @@ func _check_level_config(g: Node) -> void:
 	eq(bool(g.level_by_id["1-3"]["enable_daily_commitments"]), true, "1-3 启用每日承诺")
 	eq(String(g.level_by_id["1-3"]["stamp_rules"]["stamp2"]["type"]),
 		"daily_commit_done_min", "1-3 第 2 印为每日承诺")
-	eq(String(g.level_by_id["1-4"]["primary_goals"][0]["type"]), "nostock_streak",
-		"1-4 主目标为连续零断货")
+	eq(String(g.level_by_id["1-4"]["primary_goals"][0]["type"]), "nostock_days_min",
+		"1-4 主目标为至少 1 天零断货")
+	eq(int(g.level_by_id["1-4"]["primary_goals"][0]["target"]), 1, "1-4 零断货天数为 1")
 	var ev5: Dictionary = g.level_by_id["1-5"]["primary_goals"][0]
 	eq(String(ev5["type"]), "event_survived", "1-5 主目标含早高峰事件")
 	eq(String(ev5["event_id"]), "rush_hour", "1-5 事件为 rush_hour")

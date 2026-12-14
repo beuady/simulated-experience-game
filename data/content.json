@@ -941,9 +941,9 @@
           },
           "primary_goals": [
             {
-              "type": "nostock_streak",
-              "target": 2,
-              "label": "3 天内连续 2 天全天零断货"
+              "type": "nostock_days_min",
+              "target": 1,
+              "label": "3 天内至少 1 天全天零断货"
             },
             {
               "type": "rent_paid",
