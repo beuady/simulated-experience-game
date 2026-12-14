@@ -11,6 +11,11 @@ on:
         required: true
         default: v0.1.0
         type: string
+      release_tag:
+        description: 填了就把 zip 直接传到该 Release（如 v0.1.0）；留空只上传 artifact
+        required: false
+        default: ""
+        type: string
 
 permissions:
   contents: write
@@ -112,3 +117,16 @@ jobs:
           name: EarlyBreakfast-macos-universal
           path: build/macos/EarlyBreakfast.zip
           if-no-files-found: error
+
+      - name: Attach to release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          # 在 runner 内直接上传，避免 60MB 产物经本地下载再上传（网络不稳时尤其慢）。
+          asset="build/EarlyBreakfast-${{ inputs.release_tag }}-macos-universal.zip"
+          cp build/macos/EarlyBreakfast.zip "${asset}"
+          gh release upload "${{ inputs.release_tag }}" "${asset}" --clobber
+          gh release view "${{ inputs.release_tag }}" --json assets \
+            -q '.assets[] | "\(.name) \(.size) bytes"'
