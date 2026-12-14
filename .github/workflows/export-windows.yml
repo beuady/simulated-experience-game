@@ -1,0 +1,72 @@
+name: Export Windows
+
+on:
+  push:
+    branches: [dev/1.0.0]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: export-windows-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.7.2
+  GODOT_STATUS: stable
+
+jobs:
+  export-windows:
+    name: Export Windows x86_64
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Godot ${{ env.GODOT_VERSION }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 -o godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-${GODOT_STATUS}/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64" "${RUNNER_TEMP}/godot"
+          chmod +x "${RUNNER_TEMP}/godot"
+          "${RUNNER_TEMP}/godot" --version
+
+      - name: Install export templates
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 -o templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-${GODOT_STATUS}/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_export_templates.tpz"
+          mkdir -p unpack
+          unzip -q templates.tpz -d unpack
+          dest="${HOME}/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_STATUS}"
+          mkdir -p "${dest}"
+          cp -R unpack/templates/. "${dest}/"
+          echo "templates at ${dest}:"
+          ls "${dest}" | head -20
+
+      - name: Import project
+        run: |
+          set -euo pipefail
+          "${RUNNER_TEMP}/godot" --headless --path . --import
+
+      - name: Export release
+        run: |
+          set -euo pipefail
+          mkdir -p build/windows
+          "${RUNNER_TEMP}/godot" --headless --path . --export-release "Windows Desktop" build/windows/EarlyBreakfast.exe
+          ls -lh build/windows
+          file build/windows/EarlyBreakfast.exe
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EarlyBreakfast-windows
+          path: build/windows/
+          if-no-files-found: error
