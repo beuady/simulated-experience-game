@@ -13,7 +13,7 @@
   "max_stock": 30,
   "customers": 12,
   "gap": 2.0,
-  "patience": 10.0,
+  "patience": 12.0,
   "goal": 10,
   "rain_demand": 0.7,
   "price_shock": 0.2,
@@ -52,5 +52,7 @@
   "double_meat_price": 8.0,
   "commit_margin_target": 25.0,
   "commit_volume_cash": 8.0,
-  "commit_nostock_rent_cut": 12.0
+  "commit_nostock_rent_cut": 12.0,
+  "shop_name": "早点",
+  "leave_rep": 0.4
 }

@@ -18,6 +18,11 @@ extends SceneTree
 ##                         （如 wang|zhou；最多 2 条，与游戏内上限一致）
 ##   --gaps=0,2            出餐节奏（秒/份）；空字符串表示不跑节奏对比
 ##   --daily-costs=0,3,5   出摊成本扫描（第一个策略、最后一个 gaps 节奏）；空字符串关闭
+##   --steamer=on|off      蒸笼开关：off = 99 格 0 秒即时出餐（对照旧版）；默认 on
+##   --slots=N             覆盖蒸笼格数（默认读 content.json 的 steamer.slots）
+##   --patience=X          覆盖耐心秒数（默认读 balance.json 的 patience）
+##   --ai=presteam|reactive|both
+##                         AI 策略：空档预蒸 / 只现蒸 / 两档都跑（tag 加·预蒸/·现蒸）
 ##   --out=<路径>          结果 TSV；不传则只打印到 stdout
 ##   --scenarios           改用「5 结局触达」场景矩阵（守诺/被留下/精明/撑着/收摊）
 ##
@@ -33,12 +38,13 @@ const DEFAULT_DAILY_COSTS := "0,3,5"
 const BUILTIN_STRATEGIES := [
 	{
 		"name": "好打法",
-		"prices": {"egg": 6.0, "meat": 6.0, "mixed": 7.0, "double_egg": 8.0, "double_meat": 9.0},
-		# §5.2 写的是 9/7；M-B1 答应王阿姨+老周后要预留 6 蛋 5 肉，
-		# 9/7 只剩 3/2 可卖、零断货几乎必败，故按“好打法会多备”改为 16/14
-		# （可卖 10/9，零断货达成率约 81%）。
-		"stock": {"egg": 16, "meat": 14},
-		"commit": ["margin", "nostock", "margin"],
+		"prices": {"egg": 7.5, "meat": 7.5, "mixed": 8.5, "double_egg": 9.5, "double_meat": 10.5},
+		# M-E（蒸笼）重标定：出餐速度成为瓶颈，好打法用更高定价压低需求，
+		# 并把备货提到 18/16（王+周预留后仍可卖 12/11）。
+		# 承诺改成零断货×3：M-E 的 stockouts 是“客人没等到”，三天都测才有样本
+		# （只测第 2 天会到 94.5%，落在目标区间之外）。
+		"stock": {"egg": 18, "meat": 16},
+		"commit": ["nostock", "nostock", "nostock"],
 		"accept": ["wang", "zhou"],
 	},
 	{
@@ -50,8 +56,11 @@ const BUILTIN_STRATEGIES := [
 	},
 	{
 		"name": "差打法",
-		"prices": {"egg": 3.5, "meat": 3.5, "mixed": 4.0, "double_egg": 5.0, "double_meat": 5.5},
-		"stock": {"egg": 3, "meat": 2},
+		"prices": {"egg": 2.8, "meat": 2.8, "mixed": 3.3, "double_egg": 3.8, "double_meat": 4.3},
+		# M-E：差打法的输点改为“定价太低”——备货 12/10 已经够卖、离开率落在
+		# 30–45%，但单价撑不起房租（交租约 15%）。旧的 3/2 备货会让离开率冲到
+		# 80%，超出规格区间，且整体破产 33.3% 也超出 10–30%。
+		"stock": {"egg": 12, "meat": 10},
 		"commit": ["nostock", "nostock", "nostock"],
 		"accept": [],
 	},
@@ -106,6 +115,8 @@ const COLUMNS := [
 	"avg_sold", "avg_sold_total",
 	"egg_sold", "meat_sold", "mixed_sold", "double_egg_sold", "double_meat_sold",
 	"stockout_avg", "protect_pct",
+	"leave_pct", "waste_avg", "util_pct", "wait_avg",
+	"r_no_stock", "r_steamer_full", "r_wrong_ready", "r_late",
 ]
 
 var main_script: GDScript
@@ -128,7 +139,7 @@ func _initialize() -> void:
 	var proto = main_script.new()
 	proto.content_path = content_path
 	proto._load_content()
-	content_template = proto.content
+	content_template = _steamer_template(proto.content)
 	proto.free()
 	var rows: Array = []
 	for path in balance_paths:
@@ -151,6 +162,10 @@ func _initialize() -> void:
 # ---- Arguments ---------------------------------------------------------------------------
 
 var content_path := DEFAULT_CONTENT
+var steamer_on := true
+var slots_override := 0
+var patience_override := -1.0
+var ai_mode := "presteam"
 
 func _parse_args(args: PackedStringArray) -> bool:
 	var runs := RUNS_DEFAULT
@@ -182,6 +197,16 @@ func _parse_args(args: PackedStringArray) -> bool:
 			out_path = _resolve(a.substr(6))
 		elif a == "--scenarios":
 			use_scenarios = true
+		elif a == "--steamer" or a == "--steamer=on":
+			steamer_on = true
+		elif a == "--steamer=off":
+			steamer_on = false
+		elif a.begins_with("--slots="):
+			slots_override = int(a.substr(8))
+		elif a.begins_with("--patience="):
+			patience_override = float(a.substr(11))
+		elif a.begins_with("--ai="):
+			ai_mode = a.substr(5).strip_edges()
 		elif a.begins_with("--"):
 			push_warning("[econ_sim] 未知参数，忽略：%s" % a)
 		elif a.is_valid_int():
@@ -193,6 +218,9 @@ func _parse_args(args: PackedStringArray) -> bool:
 	if seed_hi < seed_lo:
 		push_error("[econ_sim] 种子区间为空：%d..%d" % [seed_lo, seed_hi])
 		return false
+	if not ["presteam", "reactive", "both"].has(ai_mode):
+		push_warning("[econ_sim] 未知 --ai=%s，回退 presteam" % ai_mode)
+		ai_mode = "presteam"
 
 	balance_paths = []
 	for p in bal_spec.split(",", false):
@@ -219,6 +247,26 @@ func _parse_args(args: PackedStringArray) -> bool:
 		if c.strip_edges() != "":
 			daily_costs.append(float(c))
 	return true
+
+## 覆盖 content 的 steamer 段：--steamer=off 退化成 99 格 0 秒的即时出餐。
+func _steamer_template(c: Dictionary) -> Dictionary:
+	var out: Dictionary = c.duplicate(true)
+	var st: Dictionary = {}
+	if out.get("steamer", {}) is Dictionary:
+		st = (out["steamer"] as Dictionary).duplicate(true)
+	if st.is_empty():
+		st = {"slots": 3, "base_time": 4.0, "time_by_item": {}}
+	if not steamer_on:
+		var zero := {}
+		for it in out.get("items", []):
+			zero[String(it.get("id", ""))] = 0.0
+		st = {"slots": 99, "base_time": 0.0, "time_by_item": zero,
+			"ready_occupies_slot": true, "auto_serve": true,
+			"waste_counts_leftover": true, "allow_cancel": false}
+	elif slots_override > 0:
+		st["slots"] = slots_override
+	out["steamer"] = st
+	return out
 
 func _resolve(path: String) -> String:
 	if path.begins_with("res://") or path.begins_with("user://") or path.is_absolute_path():
@@ -293,16 +341,29 @@ func _gap_tag(gap: float) -> String:
 
 func _run_scheme(bal: Dictionary, scheme: String) -> Array:
 	var rows: Array = []
+	var b := bal.duplicate()
+	if patience_override > 0.0:
+		b["patience"] = patience_override
 	for s in strategies:
 		for gap in gaps:
-			rows.append_array(_run_strategy(s, bal, scheme, gap, _gap_tag(gap)))
+			for ai in _ai_modes():
+				var tag := _gap_tag(gap)
+				if ai_mode == "both":
+					tag += "·" + ("预蒸" if ai == "presteam" else "现蒸")
+				rows.append_array(_run_strategy(s, b, scheme, gap, tag, ai))
 	if not daily_costs.is_empty() and not strategies.is_empty() and not gaps.is_empty():
 		var gap: float = gaps[gaps.size() - 1]
+		var ai0: String = _ai_modes()[0]
 		for c in daily_costs:
-			var swept := bal.duplicate()
+			var swept := b.duplicate()
 			swept["daily_cost"] = c
-			rows.append_array(_run_strategy(strategies[0], swept, scheme, gap, "出摊费%.0f" % c))
+			rows.append_array(_run_strategy(strategies[0], swept, scheme, gap, "出摊费%.0f" % c, ai0))
 	return rows
+
+func _ai_modes() -> Array:
+	if ai_mode == "both":
+		return ["presteam", "reactive"]
+	return [ai_mode]
 
 func _new_game(seed_value: int, bal: Dictionary) -> Node:
 	var g = main_script.new()
@@ -336,7 +397,41 @@ func _apply(g, s: Dictionary, day_idx: int) -> void:
 		elif g.stock_egg > 0:
 			g.stock_egg -= 1
 
-func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, tag: String) -> Array:
+## 模拟玩家操作：每个动作间隔只做一次上笼决定。
+## presteam：先补队首缺口；队首已覆盖/无人时预蒸需求权重最高的品项。
+## reactive：只蒸队首当前缺的品项，不预蒸。
+func _ai_step(g, mode: String) -> void:
+	if not g.queue.is_empty():
+		var need: String = g._next_needed(g.queue[0])
+		if need != "" and not _ready_or_steaming(g, need):
+			if g._can_steam(need):
+				g._start_steam(need)
+			return
+	if mode != "presteam":
+		return
+	if g.arrivals.is_empty() or g._free_slot() < 0:
+		return
+	var weights: Dictionary = g._menu_weights()
+	var orderable: Array = g._orderable_items()
+	var best := ""
+	var best_w := -1.0
+	for id in weights:
+		var sid := String(id)
+		if not orderable.has(sid):
+			continue
+		if _ready_or_steaming(g, sid) or not g._can_steam(sid):
+			continue
+		var w := float(weights[id])
+		if w > best_w:
+			best_w = w
+			best = sid
+	if best != "":
+		g._start_steam(best)
+
+func _ready_or_steaming(g, id: String) -> bool:
+	return g._ready_slot_for(id) >= 0 or g._steaming_for(id)
+
+func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, tag: String, ai: String) -> Array:
 	var runs := seed_hi - seed_lo + 1
 	var days := int(bal.get("days", 3))
 	var rent_paid := 0
@@ -354,6 +449,14 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 	var sold_total := 0
 	var item_sum: Dictionary = {}
 	var stockout_sum := 0
+	var arrived_sum := 0
+	var leave_sum := 0
+	var waste_sum := 0
+	var busy_sum := 0.0
+	var util_sum := 0.0
+	var wait_sum := 0.0
+	var served_sum := 0
+	var reason_sums := {"no_stock": 0, "steamer_full": 0, "wrong_ready": 0, "late": 0}
 	var commit_done := 0
 	var commit_broken := 0
 	var commit_days: Dictionary = {}
@@ -363,7 +466,9 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 	var day_runs := 0
 	var per_day: Array = []
 	for d in range(days):
-		per_day.append({"reached": 0, "gross": 0, "sold": 0, "stockouts": 0, "commit_ok": 0, "commit": "", "items": {}})
+		per_day.append({"reached": 0, "gross": 0, "sold": 0, "stockouts": 0, "commit_ok": 0, "commit": "", "items": {},
+			"arrived": 0, "leaves": 0, "waste": 0, "busy": 0.0, "util_total": 0.0, "wait": 0.0, "served": 0,
+			"r_no_stock": 0, "r_steamer_full": 0, "r_wrong_ready": 0, "r_late": 0})
 
 	for r in range(seed_lo, seed_hi + 1):
 		var g = _new_game(r, bal)
@@ -377,24 +482,14 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 				blocked = true
 				break
 			var guard := 0
-			var serve_t := 0.0
+			var act_t := 0.0
 			while int(g.phase) == g.Phase.SERVICE and guard < 20000:
-				serve_t -= 0.1
+				act_t -= 0.1
 				if not g.choice.is_empty():
 					g._choose(int(s.get("guest", 0)))
-				elif serve_t <= 0.0 and not g.queue.is_empty():
-					var c: Dictionary = g.queue[0]
-					var serv: Dictionary = c["served"]
-					var order: Dictionary = c["order"]
-					var served_one := false
-					for id in g.item_ids:
-						if int(serv.get(id, 0)) < int(order.get(id, 0)):
-							g._serve(String(id))
-							served_one = true
-							break
-					if not served_one:
-						g.queue.pop_front()
-					serve_t = gap
+				elif act_t <= 0.0:
+					_ai_step(g, ai)
+					act_t = gap
 				g._service_update(0.1)
 				guard += 1
 			if int(g.phase) == g.Phase.SERVICE:
@@ -412,6 +507,15 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 			for id in g.item_ids:
 				st["items"][id] = int(st["items"].get(id, 0)) + int(g.sold_by_item.get(id, 0))
 				item_sum[id] = int(item_sum.get(id, 0)) + int(g.sold_by_item.get(id, 0))
+			st["arrived"] += int(g.arrived_count)
+			st["leaves"] += int(g.stockouts)
+			st["waste"] += int(g.waste_units)
+			st["busy"] += float(g.steamer_busy_time)
+			st["util_total"] += float(g.steamer_time_total)
+			st["wait"] += float(g.total_wait)
+			st["served"] += int(g.served_count)
+			for rk in ["no_stock", "steamer_full", "wrong_ready", "late"]:
+				st["r_" + String(rk)] = int(st.get("r_" + String(rk), 0)) + int(g.stockout_reasons.get(rk, 0))
 			var cid := String(g.daily_commitment_id)
 			commit_days[cid] = int(commit_days.get(cid, 0)) + 1
 			if ok:
@@ -422,6 +526,15 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 			day_runs += 1
 			sold_total += int(g.sold)
 			stockout_sum += int(g.stockouts)
+			arrived_sum += int(g.arrived_count)
+			leave_sum += int(g.stockouts)
+			waste_sum += int(g.waste_units)
+			busy_sum += float(g.steamer_busy_time)
+			util_sum += float(g.steamer_time_total)
+			wait_sum += float(g.total_wait)
+			served_sum += int(g.served_count)
+			for rk in ["no_stock", "steamer_full", "wrong_ready", "late"]:
+				reason_sums[rk] = int(reason_sums[rk]) + int(g.stockout_reasons.get(rk, 0))
 			income_sum += int(g.income)
 			cost_sum += int(g.cost)
 			gross_sum += int(g.income) - int(g.cost)
@@ -473,6 +586,14 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 		"double_egg_sold": _num(int(item_sum.get("double_egg", 0)), runs, 1),
 		"double_meat_sold": _num(int(item_sum.get("double_meat", 0)), runs, 1),
 		"stockout_avg": _num(stockout_sum, runs, 2), "protect_pct": _pct(protect, runs),
+		"leave_pct": _pct(leave_sum, arrived_sum),
+		"waste_avg": _num(waste_sum, day_runs, 2),
+		"util_pct": _pctf(busy_sum, util_sum),
+		"wait_avg": _numf(wait_sum, served_sum, 2),
+		"r_no_stock": _pct(int(reason_sums["no_stock"]), leave_sum),
+		"r_steamer_full": _pct(int(reason_sums["steamer_full"]), leave_sum),
+		"r_wrong_ready": _pct(int(reason_sums["wrong_ready"]), leave_sum),
+		"r_late": _pct(int(reason_sums["late"]), leave_sum),
 	})
 	for d in range(days):
 		var st: Dictionary = per_day[d]
@@ -496,6 +617,14 @@ func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, t
 			"double_egg_sold": _num(int(items.get("double_egg", 0)), n, 1),
 			"double_meat_sold": _num(int(items.get("double_meat", 0)), n, 1),
 			"stockout_avg": _num(int(st["stockouts"]), n, 2), "protect_pct": "",
+			"leave_pct": _pct(int(st["leaves"]), int(st["arrived"])),
+			"waste_avg": _num(int(st["waste"]), n, 2),
+			"util_pct": _pctf(float(st["busy"]), float(st["util_total"])),
+			"wait_avg": _numf(float(st["wait"]), int(st["served"]), 2),
+			"r_no_stock": _pct(int(st["r_no_stock"]), int(st["leaves"])),
+			"r_steamer_full": _pct(int(st["r_steamer_full"]), int(st["leaves"])),
+			"r_wrong_ready": _pct(int(st["r_wrong_ready"]), int(st["leaves"])),
+			"r_late": _pct(int(st["r_late"]), int(st["leaves"])),
 		})
 	return rows
 
@@ -506,6 +635,14 @@ func _num(n: int, d: int, decimals: int) -> String:
 	if d <= 0:
 		return ""
 	return ("%." + str(decimals) + "f") % (float(n) / float(d))
+
+func _numf(n: float, d: int, decimals: int) -> String:
+	if d <= 0:
+		return ""
+	return ("%." + str(decimals) + "f") % (n / float(d))
+
+func _pctf(n: float, d: float) -> String:
+	return "%.1f" % (100.0 * n / d) if d > 0.0 else ""
 
 ## 金额内部以分存储，输出沿用“元”。
 func _yuan_avg(fen: int, d: int) -> String:

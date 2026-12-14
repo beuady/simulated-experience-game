@@ -17,6 +17,7 @@ var root: Control
 var hud: VBoxContainer
 var hud_money: Label
 var hud_day: Label
+var ui_tex: Dictionary = {}
 
 var ledger: PanelContainer
 var ledger_vbox: VBoxContainer
@@ -24,6 +25,8 @@ var header_name: Label
 var header_day: Label
 var event_box: HBoxContainer
 var event_accent: ColorRect
+var event_art: TextureRect
+var event_weather: TextureRect
 var event_name: Label
 var event_note: Label
 
@@ -61,8 +64,12 @@ var svc_bar: ProgressBar
 var svc_rent: Label
 var svc_bonus: Label
 var svc_reserve: Label
+var svc_steamer: Label
+var svc_stockout: Label
+var svc_stockout_row: HBoxContainer
 var svc_key_hint: Label
 var key_row: HBoxContainer
+var key_buttons: Array = []
 
 var toast_panel: PanelContainer
 var toast_label: Label
@@ -85,8 +92,6 @@ var choice_body: Label
 var choice_buttons: Array = []
 
 var portrait: Control
-var name_layer: PanelContainer
-var name_edit: LineEdit
 
 var tile_style: StyleBoxFlat
 var tile_style_low: StyleBoxFlat
@@ -111,13 +116,16 @@ func build(owner_node: Node) -> void:
 	card_style.border_color = Palette.INK_30
 	card_style.set_corner_radius_all(2)
 
+	for n in ["event.rain", "event.newstall", "event.cold", "weather.sun", "weather.rain", "weather.cold", "weather.hot"]:
+		if not ui_tex.has(n):
+			var pth := "res://assets/ui/%s.png" % n
+			ui_tex[n] = load(pth) if ResourceLoader.exists(pth) else null
 	_build_root()
 	_build_hud()
 	_build_ledger()
 	_build_toast()
 	_build_settle()
 	_build_choice()
-	_build_name()
 	_build_portrait()
 	_sync_scale(true)
 
@@ -198,6 +206,33 @@ func _spacer() -> Control:
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	return c
 
+## v2.1 图标：assets/ui/<name>.png（16/48/64 原始尺寸，NEAREST）。
+func _ui_icon(name: String, px: float) -> TextureRect:
+	if not ui_tex.has(name):
+		var path := "res://assets/ui/%s.png" % name
+		ui_tex[name] = load(path) if ResourceLoader.exists(path) else null
+	var t := TextureRect.new()
+	t.texture = ui_tex[name]
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.custom_minimum_size = Vector2(px, px)
+	t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
+func _art_rect(name: String, w: float, h: float) -> TextureRect:
+	if not ui_tex.has(name):
+		var path := "res://assets/ui/%s.png" % name
+		ui_tex[name] = load(path) if ResourceLoader.exists(path) else null
+	var t := TextureRect.new()
+	t.texture = ui_tex[name]
+	t.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	t.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	t.custom_minimum_size = Vector2(w, h)
+	t.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	t.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return t
+
 func _icon_rect(id: String, px: float) -> TextureRect:
 	var t := TextureRect.new()
 	t.texture = main._icon(id) if main != null else null
@@ -257,13 +292,20 @@ func _build_ledger() -> void:
 	event_accent.custom_minimum_size = Vector2(4, 40)
 	event_accent.color = Color.TRANSPARENT
 	event_box.add_child(event_accent)
+	event_art = _art_rect("event.rain", 64, 40)
+	event_box.add_child(event_art)
 	var ev_v := VBoxContainer.new()
 	ev_v.add_theme_constant_override("separation", 2)
 	ev_v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var ev_name_row := HBoxContainer.new()
+	ev_name_row.add_theme_constant_override("separation", 6)
+	event_weather = _ui_icon("weather.sun", 16)
 	event_name = _label("", &"BodyStrong")
+	ev_name_row.add_child(event_weather)
+	ev_name_row.add_child(event_name)
 	event_note = _label("", &"Sub")
 	event_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	ev_v.add_child(event_name)
+	ev_v.add_child(ev_name_row)
 	ev_v.add_child(event_note)
 	event_box.add_child(ev_v)
 	ledger_vbox.add_child(event_box)
@@ -286,14 +328,23 @@ func _build_ledger() -> void:
 	ledger_vbox.add_child(prep_footer)
 
 	# 明日预报（第 2、3 天）
+	var forecast_row := HBoxContainer.new()
+	forecast_row.add_theme_constant_override("separation", 6)
+	forecast_row.add_child(_ui_icon("ui.forecast", 16))
 	forecast_label = _label("", &"Sub")
-	prep_box.add_child(forecast_label)
+	forecast_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	forecast_row.add_child(forecast_label)
+	prep_box.add_child(forecast_row)
 
 	# 街坊的请求（仅第 2 天）
 	guest_box = VBoxContainer.new()
 	guest_box.add_theme_constant_override("separation", 2)
 	prep_box.add_child(guest_box)
-	guest_box.add_child(_label("街坊的请求（最多答应 2 件）", &"Sub"))
+	var guest_head_row := HBoxContainer.new()
+	guest_head_row.add_theme_constant_override("separation", 6)
+	guest_head_row.add_child(_ui_icon("ui.neighbor", 16))
+	guest_head_row.add_child(_label("街坊的请求（最多答应 2 件）", &"Sub"))
+	guest_box.add_child(guest_head_row)
 	guest_rows = []
 	for c in main.guest_commitment_defs:
 		var cid := String(c.get("id", ""))
@@ -317,7 +368,11 @@ func _build_ledger() -> void:
 	guest_box.add_child(guest_limit)
 
 	# 今日承诺（三选一，横排：一行放得下 5 品项的账本）
-	prep_box.add_child(_label("今日承诺（选一个）", &"Sub"))
+	var commit_head_row := HBoxContainer.new()
+	commit_head_row.add_theme_constant_override("separation", 6)
+	commit_head_row.add_child(_ui_icon("ui.goal", 16))
+	commit_head_row.add_child(_label("今日承诺（选一个）", &"Sub"))
+	prep_box.add_child(commit_head_row)
 	commit_buttons = []
 	var crow := HBoxContainer.new()
 	crow.add_theme_constant_override("separation", 6)
@@ -368,7 +423,7 @@ func _build_ledger() -> void:
 		row.add_child(minus)
 		row.add_child(plus)
 		prep_box.add_child(row)
-		field_rows.append({"accent": accent, "label": nm, "value": val, "minus": minus, "plus": plus, "icon": icon, "cost": cost})
+		field_rows.append({"accent": accent, "label": nm, "value": val, "minus": minus, "plus": plus, "icon": icon, "cost": cost, "row": row})
 		fi += 1
 	prep_box.add_child(_group_rule())
 	for ing in [["egg", "蛋"], ["meat", "肉"]]:
@@ -399,11 +454,18 @@ func _build_ledger() -> void:
 		field_rows.append({"accent": accent, "label": nm, "value": val, "minus": minus, "plus": plus, "icon": null, "cost": cost})
 		fi += 1
 
+	var reserve_row := HBoxContainer.new()
+	reserve_row.add_theme_constant_override("separation", 6)
+	reserve_row.add_child(_ui_icon("ui.reserved", 16))
 	reserve_label = _label("", &"Micro")
+	reserve_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	reserve_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	prep_footer.add_child(reserve_label)
+	reserve_row.add_child(reserve_label)
+	prep_footer.add_child(reserve_row)
 
 	var rent_row := HBoxContainer.new()
+	rent_row.add_theme_constant_override("separation", 6)
+	rent_row.add_child(_ui_icon("ui.rent", 16))
 	rent_label = _label("", &"Sub")
 	rent_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	rent_gap = _label("", &"BodyStrong")
@@ -476,6 +538,19 @@ func _build_service() -> void:
 	service_box.add_child(stock_can)
 	svc_reserve = _label("", &"Micro")
 	service_box.add_child(svc_reserve)
+	var steamer_row := HBoxContainer.new()
+	steamer_row.add_theme_constant_override("separation", 6)
+	steamer_row.add_child(_ui_icon("ui.steamer", 16))
+	svc_steamer = _label("", &"Micro")
+	svc_steamer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	steamer_row.add_child(svc_steamer)
+	service_box.add_child(steamer_row)
+	svc_stockout_row = HBoxContainer.new()
+	svc_stockout_row.add_theme_constant_override("separation", 6)
+	svc_stockout_row.add_child(_ui_icon("ui.stockout", 16))
+	svc_stockout = _label("", &"Micro")
+	svc_stockout_row.add_child(svc_stockout)
+	service_box.add_child(svc_stockout_row)
 
 	log_rows = []
 	for i in range(6):
@@ -517,6 +592,7 @@ func _build_service() -> void:
 
 	key_row = HBoxContainer.new()
 	key_row.add_theme_constant_override("separation", 6)
+	key_buttons = []
 	for it in main.items:
 		var id := String(it.get("id", ""))
 		var b := _button(String(it.get("serve_key", "")), &"KeyCap", func(): main._serve(id))
@@ -525,13 +601,20 @@ func _build_service() -> void:
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.custom_minimum_size = Vector2(72, 44)
 		key_row.add_child(b)
+		key_buttons.append({"id": id, "button": b})
 	service_box.add_child(key_row)
 	svc_key_hint = _label("", &"Micro")
-	var parts: Array = []
-	for it in main.items:
-		parts.append("%s %s" % [String(it.get("serve_key", "")), String(it.get("name", ""))])
-	svc_key_hint.text = " · ".join(parts)
+	svc_key_hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	svc_key_hint.text = _steam_hint_text()
 	service_box.add_child(svc_key_hint)
+
+## 键位提示文本：由可点集合生成，M-D 收窄主推后自动跟着变。
+func _steam_hint_text() -> String:
+	var parts: Array = []
+	for id in main._orderable_items():
+		var itd: Dictionary = main._item(String(id))
+		parts.append("%s %s %ds" % [String(itd.get("serve_key", "")), String(itd.get("name", "")), int(round(main._steam_time(String(id))))])
+	return " · ".join(parts) + " · 空格 蒸队首缺的"
 
 func _build_toast() -> void:
 	toast_panel = PanelContainer.new()
@@ -676,36 +759,6 @@ func _build_choice() -> void:
 		v.add_child(b)
 		choice_buttons.append(b)
 
-func _build_name() -> void:
-	name_layer = PanelContainer.new()
-	name_layer.theme_type_variation = &"Card"
-	name_layer.set_anchors_preset(Control.PRESET_CENTER)
-	name_layer.custom_minimum_size = Vector2(560, 220)
-	name_layer.offset_left = -280
-	name_layer.offset_right = 280
-	name_layer.offset_top = -110
-	name_layer.offset_bottom = 110
-	name_layer.visible = false
-	root.add_child(name_layer)
-	var margin := MarginContainer.new()
-	for side in ["left", "right", "top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + side, 28)
-	name_layer.add_child(margin)
-	var v := VBoxContainer.new()
-	v.add_theme_constant_override("separation", 12)
-	margin.add_child(v)
-	v.add_child(_label("给你的摊子起个名字", &"Title"))
-	name_edit = LineEdit.new()
-	name_edit.custom_minimum_size.y = 56
-	name_edit.add_theme_font_override("font", theme.default_font)
-	name_edit.add_theme_font_size_override("font_size", 28)
-	name_edit.add_theme_color_override("font_color", Palette.INK)
-	name_edit.text_submitted.connect(func(t: String) -> void:
-		main._on_name_submitted(t)
-		refresh())
-	v.add_child(name_edit)
-	v.add_child(_label("回车确认 · 留空就叫「早点」", &"Sub"))
-
 func _build_portrait() -> void:
 	portrait = Control.new()
 	portrait.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -757,6 +810,8 @@ func _sync_scale(force: bool) -> void:
 	if svc_key_hint != null:
 		svc_key_hint.visible = not comp
 	ledger_vbox.add_theme_constant_override("separation", 6 if comp else 8)
+	if service_box != null:
+		service_box.add_theme_constant_override("separation", 4 if comp else 8)
 	for row in field_rows:
 		row["minus"].custom_minimum_size = Vector2(32, 24) * ui
 		row["plus"].custom_minimum_size = Vector2(32, 24) * ui
@@ -810,7 +865,6 @@ func refresh() -> void:
 	ledger.visible = show_ledger
 	hud.visible = show_ledger
 	settle.visible = phase == main.Phase.SETTLE
-	name_layer.visible = phase == main.Phase.NAME
 	var has_choice: bool = not main.choice.is_empty()
 	choice_layer.visible = has_choice
 	if show_ledger:
@@ -827,8 +881,6 @@ func refresh() -> void:
 		_refresh_settle()
 	if has_choice:
 		_refresh_choice()
-	if phase == main.Phase.NAME and not name_edit.has_focus():
-		name_edit.grab_focus()
 
 func _refresh_hud() -> void:
 	hud_money.text = "手头 %s" % main._yuan(main.money)
@@ -838,6 +890,12 @@ func _refresh_header() -> void:
 	header_name.text = String(main.shop_name)
 	header_day.text = "第 %d 天" % main.day
 	var ev: Dictionary = main.morning_event
+	var eid := String(ev.get("id", "clear"))
+	var art_name: String = {"rain": "event.rain", "rival": "event.newstall", "cold": "event.cold"}.get(eid, "")
+	event_art.texture = ui_tex.get(art_name, null) if art_name != "" else null
+	event_art.visible = event_art.texture != null and not compact
+	var wname: String = {"rain": "weather.rain", "cold": "weather.cold", "exam": "weather.hot"}.get(eid, "weather.sun")
+	event_weather.texture = ui_tex.get(wname, null)
 	event_name.text = String(ev.get("name", ""))
 	event_note.text = "%s · 进价 ×%.1f" % [ev.get("note", ""), float(main.cost_mul)]
 	var risky := float(ev.get("cust", 1.0)) < 1.0 or float(ev.get("cost", 1.0)) > 1.0
@@ -899,6 +957,8 @@ func _refresh_prep() -> void:
 		row["label"].add_theme_color_override("font_color", Palette.SEAL_TEXT if sel else Palette.INK_SOFT)
 		if String(f["kind"]) == "price":
 			var id := String(f["item"])
+			if row.has("row"):
+				row["row"].visible = main._orderable_items().has(id)
 			var item: Dictionary = main._item(id)
 			row["label"].text = (String(item.get("short", "")) + "价") if compact else String(item.get("name", ""))
 			row["cost"].text = "成本 %s" % main._yuan(main._item_cost(id))
@@ -945,8 +1005,22 @@ func _refresh_service() -> void:
 	stock_can.text = "可卖 蛋 %d · 肉 %d" % [int(main.sellable_egg()), int(main.sellable_meat())]
 	svc_reserve.visible = int(main.reserved_egg) > 0 or int(main.reserved_meat) > 0
 	svc_reserve.text = "预留 蛋 %d · 肉 %d" % [int(main.reserved_egg), int(main.reserved_meat)]
+	svc_steamer.text = main._steamer_status_text(compact)
+	svc_key_hint.text = _steam_hint_text()
+	for entry in key_buttons:
+		entry["button"].visible = main._orderable_items().has(String(entry["id"]))
+	var leaves := int(main.stockouts)
+	svc_stockout_row.visible = leaves > 0
+	if leaves > 0:
+		var rs: Dictionary = main.stockout_reasons
+		if compact:
+			svc_stockout.text = "断货 %d · 没料%d 满格%d 蒸错%d 来不及%d" % [leaves, int(rs.get("no_stock", 0)), int(rs.get("steamer_full", 0)), int(rs.get("wrong_ready", 0)), int(rs.get("late", 0))]
+		else:
+			svc_stockout.text = "断货 %d 次 · 没料 %d · 满格 %d · 蒸错 %d · 来不及 %d" % [leaves, int(rs.get("no_stock", 0)), int(rs.get("steamer_full", 0)), int(rs.get("wrong_ready", 0)), int(rs.get("late", 0))]
 	var lines: Array = main.day_lines
 	var start := maxi(0, lines.size() - log_rows.size())
+	# M-E：紧凑模式多了蒸笼行，只留最近 1 条流水（有断货时让位给断货行）。
+	var keep_log: int = log_rows.size() if not compact else (0 if leaves > 0 else 1)
 	for i in range(log_rows.size()):
 		var row: Dictionary = log_rows[i]
 		var idx := start + i
@@ -961,7 +1035,7 @@ func _refresh_service() -> void:
 			var tex = main._icon(String(L.get("item", "")))
 			row["icon"].texture = tex
 			row["icon"].visible = tex != null
-			row["row"].visible = not (compact and i < 4)
+			row["row"].visible = i >= log_rows.size() - keep_log
 		else:
 			row["row"].visible = false
 	svc_today.text = ("%d/%d" % [int(main.sold), int(main.target)]) if compact else ("今日 %d/%d" % [int(main.sold), int(main.target)])
@@ -986,9 +1060,17 @@ func _refresh_service() -> void:
 		else:
 			tail = "%d / %d 份" % [int(p["value"]), int(p["goal"])]
 		svc_bonus.text = "今日承诺：%s · %s" % [c.get("name", ""), tail]
-		svc_bonus.visible = true
+		# M-E：紧凑模式把这一行让给蒸笼/断货行，进度仍由 0/10 与进度条表达。
+		svc_bonus.visible = not compact
 	else:
 		svc_bonus.visible = false
+
+func leftover_text() -> String:
+	if int(main.leftover) <= 0:
+		return "0 份"
+	if compact:
+		return "%d 份" % int(main.leftover)
+	return "原料 蛋%d/肉%d · 现成 %d 份 · 白花 %s" % [int(main.stock_egg), int(main.stock_meat), int(main.waste_units), main._yuan(main.leftover_cost)]
 
 func _refresh_settle() -> void:
 	settle_title.text = "第 %d 天 · 「%s」收摊" % [int(main.day), main.shop_name]
@@ -1030,7 +1112,7 @@ func _refresh_settle() -> void:
 	var rows: Array = [
 		["收入", "+" + main._yuan(main.income), Palette.GOOD],
 		["成本", "−" + main._yuan(main.cost), Palette.BAD],
-		["剩货", ("%d 份 · 白花 %s" % [int(main.leftover), main._yuan(main.leftover_cost)]) if int(main.leftover) > 0 else "0 份", Palette.BAD if int(main.leftover) > 0 else Palette.INK_SOFT],
+		["剩货", leftover_text(), Palette.BAD if int(main.leftover) > 0 else Palette.INK_SOFT],
 		["卖出", sold_text, Palette.INK_SOFT],
 		["今日承诺", commit_row, Palette.GOOD if commit_ok else Palette.INK_SOFT],
 		["街坊承诺", guest_row, Palette.INK_SOFT],
