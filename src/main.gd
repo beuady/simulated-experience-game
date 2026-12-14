@@ -100,7 +100,8 @@ var student_served_today := false
 
 # ---- 蒸笼（v2.2 M-E） --------------------------------------------------------------------
 var steamer_cfg: Dictionary = {}
-var steamer_slots: Array = []
+var steamer_slots: Array = []      # {state:"empty"|"steaming", item_id, t_left, t_total}
+var packed: Dictionary = {}        # 打包区：item_id -> 份数（不限格数，跨日清零）
 var stockout_reasons := {"no_stock": 0, "steamer_full": 0, "wrong_ready": 0, "late": 0}
 var waste_units := 0
 var waste_cost := 0
@@ -362,7 +363,6 @@ func _load_item_icons() -> void:
 		"frame": _load_tex("res://assets/art/steamer/steamer.frame.png"),
 		"empty": _load_tex("res://assets/art/steamer/steamer.slot.empty.png"),
 		"steaming": _load_tex("res://assets/art/steamer/steamer.slot.steaming.png"),
-		"ready": _load_tex("res://assets/art/steamer/steamer.slot.ready.png"),
 		"ui": _load_tex("res://assets/art/steamer/ui.steamer.png"),
 	}
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -532,7 +532,7 @@ func _default_content() -> Dictionary:
 				"clear": ["明天看着是晴天。", "明天应该是个好天。"],
 			},
 		},
-		"steamer": {"slots": 3, "base_time": 4.0, "time_by_item": {"egg": 3.0, "meat": 3.0, "mixed": 4.0, "double_egg": 5.0, "double_meat": 5.0}, "ready_occupies_slot": true, "auto_serve": true, "waste_counts_leftover": true, "allow_cancel": false},
+		"steamer": {"slots": 3, "base_time": 4.0, "time_by_item": {"egg": 3.0, "meat": 3.0, "mixed": 4.0, "double_egg": 5.0, "double_meat": 5.0}, "ready_occupies_slot": false, "packaging_unlimited": true, "serve_mode": "first_fulfillable", "auto_serve": true, "waste_counts_leftover": true, "allow_cancel": false},
 		"endings": [
 			{"id": "kept_by_street", "priority": 50, "title": "被街坊留下", "conditions": {"rent_paid": false, "commitments_done_min": 2}, "para": "「{shop}」的房租没交上，可王阿姨、老周他们凑了钱。这条街没让你走。", "identity": "老好人"},
 			{"id": "keep_promise", "priority": 40, "title": "守诺的街坊店", "conditions": {"rent_paid": true, "commitments_done_min": 2}, "para": "「{shop}」交上了房租，也守住了一个个答应过街坊的小事。你在这条街上有了名字。", "identity": "手艺人"},
@@ -573,16 +573,14 @@ func _apply_state_args(args: PackedStringArray) -> void:
 			shot_steamer_setup = true
 			shot_stockout_demo = true
 		elif a == "--state=settle_steamer":
-			# AC-S13 证据：三格现成收摊，剩货行要把现成计入 waste_units/waste_cost。
+			# AC-S13 证据：收摊时打包区未售计入 waste_units/waste_cost。
 			phase = Phase.PREP
 			_open_shop()
-			_start_steam("egg")
-			_start_steam("mixed")
-			_start_steam("double_egg")
-			for sl in steamer_slots:
-				if String(sl.get("state", "")) == "steaming":
-					sl["state"] = "ready"
-					sl["t_left"] = 0.0
+			packed["egg"] = 1
+			packed["mixed"] = 1
+			packed["double_egg"] = 1
+			stock_egg -= 4
+			stock_meat -= 1
 			_end_service()
 		elif a == "--state=settle":
 			phase = Phase.PREP
@@ -695,10 +693,13 @@ func _prepare_shot_state() -> void:
 			break
 		_service_update(0.1)
 	if shot_steamer_setup:
+		# 一格在蒸 + 打包区两样存货：展示打包角标与账本打包行。
 		_start_steam("egg")
-		_start_steam("mixed")
-		if steamer_slots.size() >= 3:
-			steamer_slots[2] = {"state": "ready", "item_id": "meat", "t_left": 0.0, "t_total": 0.0}
+		# 合成存货，同时扣掉对应原料，账面、库存与打包区保持一致。
+		packed["meat"] = 2
+		packed["mixed"] = 1
+		stock_egg -= 1
+		stock_meat -= 3
 		if shot_stockout_demo:
 			stockouts = 2
 			stockout_reasons = {"no_stock": 1, "steamer_full": 1, "wrong_ready": 0, "late": 0}
@@ -825,6 +826,7 @@ func reset_run() -> void:
 	commitments_broken = 0
 	student_served_today = false
 	steamer_slots = []
+	packed = {}
 	stockout_reasons = {"no_stock": 0, "steamer_full": 0, "wrong_ready": 0, "late": 0}
 	waste_units = 0
 	waste_cost = 0
@@ -1072,6 +1074,7 @@ func _do_open_shop() -> void:
 	steamer_slots = []
 	for i in range(_slots()):
 		steamer_slots.append({"state": "empty", "item_id": "", "t_left": 0.0, "t_total": 0.0})
+	packed = {}
 	stockout_reasons = {"no_stock": 0, "steamer_full": 0, "wrong_ready": 0, "late": 0}
 	waste_units = 0
 	waste_cost = 0
@@ -1120,12 +1123,31 @@ func _free_slot() -> int:
 			return i
 	return -1
 
-func _ready_slot_for(item_id: String) -> int:
-	for i in range(steamer_slots.size()):
-		var sl: Dictionary = steamer_slots[i]
-		if String(sl.get("state", "")) == "ready" and String(sl.get("item_id", "")) == item_id:
-			return i
-	return -1
+func _packed_count(item_id: String) -> int:
+	return int(packed.get(item_id, 0))
+
+func _packed_total() -> int:
+	var n := 0
+	for id in packed:
+		n += int(packed[id])
+	return n
+
+## 还缺的品项（扣掉打包区现货后仍不够的），按 item_ids 顺序。
+func _unmet_needs(c: Dictionary) -> Array:
+	var out: Array = []
+	var serv: Dictionary = c.get("served", {})
+	var order: Dictionary = c.get("order", {})
+	for id in item_ids:
+		if int(order.get(id, 0)) - int(serv.get(id, 0)) - _packed_count(String(id)) > 0:
+			out.append(String(id))
+	return out
+
+func _order_fulfillable(c: Dictionary) -> bool:
+	return _unmet_needs(c).is_empty()
+
+## 蒸好即移出蒸笼格，进打包区（不限格数，可给任意客人）。
+func _pack_item(item_id: String) -> void:
+	packed[item_id] = _packed_count(item_id) + 1
 
 func _steaming_for(item_id: String) -> bool:
 	for sl in steamer_slots:
@@ -1152,7 +1174,7 @@ func _start_steam(item_id: String) -> bool:
 		return false
 	var slot := _free_slot()
 	if slot < 0:
-		_flash("蒸笼满了，先等一份出餐。")
+		_flash("蒸笼都在蒸，稍等一格空出")
 		return false
 	var it := _item(item_id)
 	if it.is_empty():
@@ -1173,49 +1195,63 @@ func _start_steam(item_id: String) -> bool:
 	return true
 
 func _next_needed(c: Dictionary) -> String:
-	var serv: Dictionary = c["served"]
-	var order: Dictionary = c["order"]
-	for id in item_ids:
-		if int(serv.get(id, 0)) < int(order.get(id, 0)):
-			return String(id)
+	var needs := _unmet_needs(c)
+	return String(needs[0]) if not needs.is_empty() else ""
+
+## 空格键：队首优先；队首缺料或已在蒸时，依次向后找第一个可蒸的客人所需品项。
+func _urgent_need() -> String:
+	for c in queue:
+		for id in _unmet_needs(c):
+			if _steaming_for(id):
+				continue
+			if _can_steam(id):
+				return id
 	return ""
 
+## 出餐扫描：从队首向后找第一个“整单都能从打包区出”的客人；不拆单、不阻塞。
 func _auto_serve_ready() -> void:
 	while not queue.is_empty():
-		var c: Dictionary = queue[0]
-		var need := _next_needed(c)
-		if need == "":
-			queue.pop_front()
-			continue
-		var slot := _ready_slot_for(need)
-		if slot < 0:
+		var idx := -1
+		for i in range(queue.size()):
+			if _order_fulfillable(queue[i]):
+				idx = i
+				break
+		if idx < 0:
 			return
-		_complete_ready(slot, c, need)
+		var c: Dictionary = queue[idx]
+		queue.remove_at(idx)
+		_serve_customer(c)
 
-func _complete_ready(slot_idx: int, c: Dictionary, item_id: String) -> void:
-	var sl: Dictionary = steamer_slots[slot_idx]
-	sl["state"] = "empty"
-	sl["item_id"] = ""
-	sl["t_left"] = 0.0
-	var serv: Dictionary = c["served"]
-	serv[item_id] = int(serv.get(item_id, 0)) + 1
-	var price := _sale_price(item_id)
-	money += price
-	income += price
-	sold += 1
-	sold_by_item[item_id] = int(sold_by_item.get(item_id, 0)) + 1
-	_sfx("coin")
+## 整单出餐：一次扣打包区、加收入、记账，再送客。
+func _serve_customer(c: Dictionary) -> void:
+	var total := 0
+	for id in item_ids:
+		var need := int(c["order"].get(id, 0)) - int(c["served"].get(id, 0))
+		if need <= 0:
+			continue
+		var take := mini(need, _packed_count(String(id)))
+		if take <= 0:
+			continue
+		packed[String(id)] = _packed_count(String(id)) - take
+		c["served"][id] = int(c["served"].get(id, 0)) + take
+		var price := _sale_price(String(id))
+		var amount := price * take
+		money += amount
+		income += amount
+		sold += take
+		total += amount
+		sold_by_item[id] = int(sold_by_item.get(id, 0)) + take
+		windows_lit = mini(int(balance.get("customers", 12)), windows_lit + take)
+		_line("%s：%s ×%d" % [c["name"], _item_name(String(id)), take], amount, String(id))
 	c["hop"] = 0.18
-	floaters.append({"text": "+" + _yuan(price), "pos": Vector2(520.0, 430.0), "t": 0.0, "color": C_GOOD})
-	_line("%s：%s ×1" % [c["name"], _item_name(item_id)], price, item_id)
-	windows_lit = mini(int(balance.get("customers", 12)), windows_lit + 1)
+	if total > 0:
+		_sfx("coin")
+		floaters.append({"text": "+" + _yuan(total), "pos": Vector2(520.0, 430.0), "t": 0.0, "color": C_GOOD})
 	if not goal_done and sold >= target:
 		goal_done = true
 		_flash("今日目标达成。")
 		_sfx("goal")
-	if _next_needed(c) == "":
-		_finish_customer(c)
-		queue.pop_front()
+	_finish_customer(c)
 
 func _finish_customer(c: Dictionary) -> void:
 	served_count += 1
@@ -1237,11 +1273,12 @@ func _leave_reason(c: Dictionary) -> String:
 	var cost: Dictionary = _item(need).get("cost", {})
 	if sellable_egg() < int(cost.get("egg", 0)) or sellable_meat() < int(cost.get("meat", 0)):
 		return "no_stock"
+	if _steaming_for(need):
+		return "late"
 	if _free_slot() < 0:
 		return "steamer_full"
-	for sl in steamer_slots:
-		if String(sl.get("state", "")) == "ready":
-			return "wrong_ready"
+	if _packed_total() > 0:
+		return "wrong_ready"
 	return "late"
 
 func _leave_customer(c: Dictionary) -> void:
@@ -1254,21 +1291,42 @@ func _leave_customer(c: Dictionary) -> void:
 	story_log.append("第%d天：%s等不及走了（%s）。" % [day, c["name"], label])
 	floaters.append({"text": label, "pos": Vector2(520.0, 430.0), "t": 0.0, "color": C_SEAL})
 	_sfx("leave")
-	queue.pop_front()
+	for i in range(queue.size()):
+		if is_same(queue[i], c):
+			queue.remove_at(i)
+			break
 	_sync_ui()
 
 func _steamer_status_text(compact: bool = false) -> String:
 	var parts: Array = []
 	for sl in steamer_slots:
 		var st := String(sl.get("state", "empty"))
-		var nm := _item_name(String(sl.get("item_id", "")))
-		if st == "empty":
-			parts.append("空")
-		elif st == "steaming":
-			parts.append(("%s蒸" % nm) if compact else ("%s 蒸制中" % nm))
+		var nm := _item_short(String(sl.get("item_id", "")))
+		if st == "steaming":
+			parts.append("%s蒸" % nm)
 		else:
-			parts.append(("%s现" % nm) if compact else ("%s 现成" % nm))
-	return ("蒸笼 " if compact else "蒸笼：") + " · ".join(parts)
+			parts.append("空")
+	if compact:
+		return "蒸笼 " + "·".join(parts) + "｜打包 %d" % _packed_total()
+	return "蒸笼：" + " · ".join(parts) + " ｜ 打包：" + _packed_detail()
+
+## 打包区明细：蛋肠2 肉肠1；空时返回 "0"。太长时外层退回只显示总数。
+func _packed_detail() -> String:
+	var parts: Array = []
+	for id in item_ids:
+		var n := _packed_count(String(id))
+		if n > 0:
+			parts.append("%s%d" % [_item_short(String(id)), n])
+	if parts.is_empty():
+		return "0"
+	var detail := " ".join(parts)
+	return detail if detail.length() <= 10 else str(_packed_total())
+
+func _item_short(id: String) -> String:
+	var it := _item(id)
+	if it.is_empty():
+		return ""
+	return String(it.get("short", it.get("name", id)))
 
 func _build_customers() -> void:
 	arrivals = []
@@ -1336,13 +1394,16 @@ func _process(delta: float) -> void:
 	queue_redraw()
 
 func _service_update(delta: float) -> void:
-	# 1) 蒸制推进
+	# 1) 蒸制推进：蒸好立即移出蒸笼格，进入打包区
 	for sl in steamer_slots:
 		if String(sl.get("state", "")) == "steaming":
 			sl["t_left"] = float(sl.get("t_left", 0.0)) - delta
 			if float(sl["t_left"]) <= 0.0:
-				sl["state"] = "ready"
+				_pack_item(String(sl.get("item_id", "")))
+				sl["state"] = "empty"
+				sl["item_id"] = ""
 				sl["t_left"] = 0.0
+				sl["t_total"] = 0.0
 	# 2) 利用率
 	var busy := 0
 	for sl in steamer_slots:
@@ -1350,7 +1411,7 @@ func _service_update(delta: float) -> void:
 			busy += 1
 	steamer_busy_time += delta * float(busy)
 	steamer_time_total += delta * float(_slots())
-	# 3) 现成自动出餐（严格 FIFO）
+	# 3) 打包区出餐：队首向后扫描，第一个能整单出的先出
 	_auto_serve_ready()
 	# 4) 到客
 	spawn_t -= delta
@@ -1359,12 +1420,15 @@ func _service_update(delta: float) -> void:
 		spawn_t = _b("gap", 2.0)
 	if not choice.is_empty():
 		return
-	# 5) 耐心
+	# 5) 耐心：每位客人各自倒计时，谁先耗尽谁先走
 	if not queue.is_empty():
-		var front: Dictionary = queue[0]
-		front["patience"] = float(front["patience"]) - delta
-		if float(front["patience"]) <= 0.0:
-			_leave_customer(front)
+		var leaving: Array = []
+		for c in queue:
+			c["patience"] = float(c["patience"]) - delta
+			if float(c["patience"]) <= 0.0:
+				leaving.append(c)
+		for c in leaving:
+			_leave_customer(c)
 	# 6) 结束
 	if arrivals.is_empty() and queue.is_empty():
 		_end_service()
@@ -1373,6 +1437,8 @@ func _spawn_next() -> void:
 	if arrivals.is_empty():
 		return
 	queue.append(arrivals.pop_front())
+	# 新客人入队时若打包区已能整单满足，当场出餐。
+	_auto_serve_ready()
 
 func _open_choice(kind: String, text: String, options: Array, customer: Dictionary = {}) -> void:
 	choice = {"kind": kind, "text": text, "options": options, "sel": 0, "customer": customer}
@@ -1415,13 +1481,22 @@ func _serve(item_id: String) -> void:
 func _end_service() -> void:
 	waste_units = 0
 	waste_cost = 0
+	# 打包区未售 + 收摊时还在笼里蒸的，都算已消耗原料的浪费。
+	for id in packed:
+		var n := int(packed[id])
+		if n <= 0:
+			continue
+		waste_units += n
+		waste_cost += n * _item_cost(String(id))
 	for sl in steamer_slots:
-		if String(sl.get("state", "")) == "ready":
+		if String(sl.get("state", "")) == "steaming":
 			waste_units += 1
 			waste_cost += _item_cost(String(sl.get("item_id", "")))
 		sl["state"] = "empty"
 		sl["item_id"] = ""
 		sl["t_left"] = 0.0
+		sl["t_total"] = 0.0
+	packed = {}
 	_settle_guest_commitments()
 	run_income += income
 	run_cost += cost
@@ -1429,7 +1504,7 @@ func _end_service() -> void:
 	leftover = stock_egg + stock_meat + waste_units
 	leftover_cost = stock_egg * _unit_cost("egg") + stock_meat * _unit_cost("meat") + waste_cost
 	if leftover > 0:
-		_line("剩货 原料 蛋%d/肉%d · 现成 %d 份 · 白花 %s" % [stock_egg, stock_meat, waste_units, _yuan(leftover_cost)], 0)
+		_line("剩货 原料 蛋%d/肉%d · 打包未售 %d 份 · 白花 %s" % [stock_egg, stock_meat, waste_units, _yuan(leftover_cost)], 0)
 	_settle_commitment()
 	_generate_forecast()
 	_sfx("settle")
@@ -2050,9 +2125,11 @@ func _service_key(k: int) -> void:
 				return
 		return
 	if k == KEY_SPACE and not queue.is_empty():
-		var need := _next_needed(queue[0])
-		if need != "":
-			_start_steam(need)
+		var urgent := _urgent_need()
+		if urgent != "":
+			_start_steam(urgent)
+		elif _free_slot() < 0:
+			_flash("蒸笼都在蒸，稍等一格空出")
 
 # ---- Drawing -----------------------------------------------------------------------------
 
@@ -2203,6 +2280,7 @@ func _draw_cart() -> void:
 		sign_size -= 2
 	_text(Vector2(164, 480), shop_name, sign_size, C_PAPER, HORIZONTAL_ALIGNMENT_CENTER)
 	_draw_steamer()
+	_draw_packed()
 	for i in range(3):
 		draw_rect(Rect2(112 + i * 20, 480, 12, 20), C_CREAM)
 		draw_rect(Rect2(114 + i * 20, 474, 8, 6), Color("#d8c8a8"))
@@ -2230,9 +2308,6 @@ func _draw_steamer() -> void:
 			var prog := 1.0 - clampf(float(sl.get("t_left", 0.0)) / maxf(0.01, float(sl.get("t_total", 1.0))), 0.0, 1.0)
 			var hh := 10.0 * prog
 			draw_rect(Rect2(sx + offs[i].x + 11, sy + offs[i].y + 30 - hh, 10, hh), Color("#D8792A"))
-		elif st == "ready":
-			var pulse := 0.45 + 0.3 * sin(t * 3.0)
-			draw_rect(Rect2(sx + offs[i].x, sy + offs[i].y, 32, 40), Color(1.0, 0.78, 0.23, pulse), false, 1.0)
 	if steamer_tex.has("frame") and steamer_tex["frame"] != null:
 		draw_texture_rect(steamer_tex["frame"], Rect2(sx, sy, 120, 56), false)
 	# 蒸汽：确定性（截图时 t 冻结）
@@ -2246,6 +2321,24 @@ func _draw_steamer() -> void:
 			var a := 0.45 * (1.0 - ph)
 			var sz := 2 + int(ph * 2)
 			draw_rect(Rect2(wx, wy, sz, sz), Color(1, 0.97, 0.91, a))
+
+## 蒸笼下方的打包区角标：无货弱化显示「打包 0」，有货暖色显示「打包 N（明细）」。
+func _draw_packed() -> void:
+	var total := _packed_total()
+	var box := Rect2(196, 520, 176, 30)
+	if total > 0:
+		draw_rect(box, C_CREAM)
+		draw_rect(box, Color("#D8792A"), false, 2.0)
+	else:
+		draw_rect(box, Color(0.95, 0.91, 0.82, 0.35))
+	var label := "打包 %d" % total
+	var text := label
+	if total > 0:
+		var full := label + "（" + _packed_detail() + "）"
+		if font.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= box.size.x - 12.0:
+			text = full
+	var col := C_INK if total > 0 else Color(0.93, 0.9, 0.83, 0.55)
+	_text(Vector2(box.position.x + box.size.x * 0.5, box.position.y + 20.0), text, 13, col, HORIZONTAL_ALIGNMENT_CENTER)
 
 func _draw_customers() -> void:
 	for ci in range(queue.size()):
@@ -2282,12 +2375,11 @@ func _draw_customers() -> void:
 			if tex != null:
 				draw_texture_rect(tex, Rect2(x - 44, ly, 16, 16), false)
 			_text(Vector2(x - 24, ly + 14), "%s×%d" % [_item_name(lid), int(lines[li]["n"])], 16, C_INK)
-		if ci == 0:
-			var p := clampf(float(c["patience"]) / float(c["max_patience"]), 0.0, 1.0)
-			draw_rect(Rect2(x - 40, 604, 80, 7), Color("#1a2432"))
-			var pc := Color("#5fbf88") if p > 0.5 else (Color("#e0b23a") if p > 0.25 else Color("#c8483a"))
-			draw_rect(Rect2(x - 40, 604, 80 * p, 7), pc)
-			draw_rect(Rect2(x - 40, 604, 80, 7), Color(0, 0, 0, 0.45), false, 1.0)
+		var p := clampf(float(c["patience"]) / float(c["max_patience"]), 0.0, 1.0)
+		draw_rect(Rect2(x - 40, 604, 80, 7), Color("#1a2432"))
+		var pc := Color("#5fbf88") if p > 0.5 else (Color("#e0b23a") if p > 0.25 else Color("#c8483a"))
+		draw_rect(Rect2(x - 40, 604, 80 * p, 7), pc)
+		draw_rect(Rect2(x - 40, 604, 80, 7), Color(0, 0, 0, 0.45), false, 1.0)
 	for f in floaters:
 		var k := clampf(float(f["t"]) / 0.7, 0.0, 1.0)
 		var col: Color = f["color"]

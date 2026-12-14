@@ -1,0 +1,24 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[balance] res://data/balance.json · 生效 56 键
+[launch] seed=1 speed=1.00
+[content] res://data/content.json · 品项 5 · 事件 9 · 每日承诺 3
+[PASS] 肉肠上笼 · stock_meat=3
+[PASS] 队首缺料不阻塞：乙已出餐离队 · queue=1
+[PASS] 出餐计数为 1 · served_count=1
+[PASS] 卖出 1 份 · sold=1
+[PASS] 甲仍在队首等待 · front=甲
+[balance] res://data/balance.json · 生效 56 键
+[launch] seed=1 speed=1.00
+[content] res://data/content.json · 品项 5 · 事件 9 · 每日承诺 3
+[PASS] 只到一半不提前出餐 · served_count=0
+[PASS] 蛋肠留在打包区 · packed={ "egg": 1 }
+[PASS] 两样齐了整单出餐 · served_count=1 queue=0
+[PASS] 整单卖出 2 份 · sold=2
+[balance] res://data/balance.json · 生效 56 键
+[launch] seed=1 speed=1.00
+[content] res://data/content.json · 品项 5 · 事件 9 · 每日承诺 3
+[PASS] 打包 2 份 + 在笼 1 份计入浪费 · waste_units=3
+[PASS] 浪费成本按原料成本合计 · waste_cost=680 expect=680
+[PASS] 剩货成本包含打包区浪费 · leftover_cost=2040
+[repro] 12 项检查，失败 0

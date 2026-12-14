@@ -65,6 +65,8 @@ var svc_rent: Label
 var svc_bonus: Label
 var svc_reserve: Label
 var svc_steamer: Label
+var pack_entries: Array = []
+var pack_empty: Label
 var svc_stockout: Label
 var svc_stockout_row: HBoxContainer
 var svc_key_hint: Label
@@ -545,6 +547,23 @@ func _build_service() -> void:
 	svc_steamer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	steamer_row.add_child(svc_steamer)
 	service_box.add_child(steamer_row)
+	var pack_row := HBoxContainer.new()
+	pack_row.add_theme_constant_override("separation", 4)
+	pack_row.add_child(_label("打包", &"Micro"))
+	pack_entries = []
+	for it in main.items:
+		var id := String(it.get("id", ""))
+		var entry := HBoxContainer.new()
+		entry.add_theme_constant_override("separation", 1)
+		var picon := _icon_rect(id, 14)
+		var pcount := _label("×0", &"Micro")
+		entry.add_child(picon)
+		entry.add_child(pcount)
+		pack_row.add_child(entry)
+		pack_entries.append({"id": id, "box": entry, "count": pcount})
+	pack_empty = _label("0", &"Micro")
+	pack_row.add_child(pack_empty)
+	service_box.add_child(pack_row)
 	svc_stockout_row = HBoxContainer.new()
 	svc_stockout_row.add_theme_constant_override("separation", 6)
 	svc_stockout_row.add_child(_ui_icon("ui.stockout", 16))
@@ -614,7 +633,7 @@ func _steam_hint_text() -> String:
 	for id in main._orderable_items():
 		var itd: Dictionary = main._item(String(id))
 		parts.append("%s %s %ds" % [String(itd.get("serve_key", "")), String(itd.get("name", "")), int(round(main._steam_time(String(id))))])
-	return " · ".join(parts) + " · 空格 蒸队首缺的"
+	return " · ".join(parts) + " · 空格 蒸急需的（自动打包出餐）"
 
 func _build_toast() -> void:
 	toast_panel = PanelContainer.new()
@@ -1006,6 +1025,13 @@ func _refresh_service() -> void:
 	svc_reserve.visible = int(main.reserved_egg) > 0 or int(main.reserved_meat) > 0
 	svc_reserve.text = "预留 蛋 %d · 肉 %d" % [int(main.reserved_egg), int(main.reserved_meat)]
 	svc_steamer.text = main._steamer_status_text(compact)
+	var pack_total := 0
+	for entry in pack_entries:
+		var n: int = int(main.packed.get(String(entry["id"]), 0))
+		pack_total += n
+		entry["box"].visible = n > 0
+		entry["count"].text = "×%d" % n
+	pack_empty.visible = pack_total == 0
 	svc_key_hint.text = _steam_hint_text()
 	for entry in key_buttons:
 		entry["button"].visible = main._orderable_items().has(String(entry["id"]))
@@ -1070,7 +1096,7 @@ func leftover_text() -> String:
 		return "0 份"
 	if compact:
 		return "%d 份" % int(main.leftover)
-	return "原料 蛋%d/肉%d · 现成 %d 份 · 白花 %s" % [int(main.stock_egg), int(main.stock_meat), int(main.waste_units), main._yuan(main.leftover_cost)]
+	return "原料 蛋%d/肉%d · 打包未售 %d 份 · 白花 %s" % [int(main.stock_egg), int(main.stock_meat), int(main.waste_units), main._yuan(main.leftover_cost)]
 
 func _refresh_settle() -> void:
 	settle_title.text = "第 %d 天 · 「%s」收摊" % [int(main.day), main.shop_name]

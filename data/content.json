@@ -638,7 +638,9 @@
       "double_egg": 5.0,
       "double_meat": 5.0
     },
-    "ready_occupies_slot": true,
+    "ready_occupies_slot": false,
+    "packaging_unlimited": true,
+    "serve_mode": "first_fulfillable",
     "auto_serve": true,
     "waste_counts_leftover": true,
     "allow_cancel": false

@@ -261,7 +261,8 @@ func _steamer_template(c: Dictionary) -> Dictionary:
 		for it in out.get("items", []):
 			zero[String(it.get("id", ""))] = 0.0
 		st = {"slots": 99, "base_time": 0.0, "time_by_item": zero,
-			"ready_occupies_slot": true, "auto_serve": true,
+			"ready_occupies_slot": false, "packaging_unlimited": true,
+			"serve_mode": "first_fulfillable", "auto_serve": true,
 			"waste_counts_leftover": true, "allow_cancel": false}
 	elif slots_override > 0:
 		st["slots"] = slots_override
@@ -401,12 +402,14 @@ func _apply(g, s: Dictionary, day_idx: int) -> void:
 ## presteam：先补队首缺口；队首已覆盖/无人时预蒸需求权重最高的品项。
 ## reactive：只蒸队首当前缺的品项，不预蒸。
 func _ai_step(g, mode: String) -> void:
-	if not g.queue.is_empty():
-		var need: String = g._next_needed(g.queue[0])
-		if need != "" and not _ready_or_steaming(g, need):
+	# 队首优先；队首缺料/已在蒸时顺延到后面可整单出的客人（与空格键同一口径）。
+	for c in g.queue:
+		for need in g._unmet_needs(c):
+			if g._steaming_for(need):
+				continue
 			if g._can_steam(need):
 				g._start_steam(need)
-			return
+				return
 	if mode != "presteam":
 		return
 	if g.arrivals.is_empty() or g._free_slot() < 0:
@@ -429,7 +432,7 @@ func _ai_step(g, mode: String) -> void:
 		g._start_steam(best)
 
 func _ready_or_steaming(g, id: String) -> bool:
-	return g._ready_slot_for(id) >= 0 or g._steaming_for(id)
+	return g._packed_count(id) > 0 or g._steaming_for(id)
 
 func _run_strategy(s: Dictionary, bal: Dictionary, scheme: String, gap: float, tag: String, ai: String) -> Array:
 	var runs := seed_hi - seed_lo + 1

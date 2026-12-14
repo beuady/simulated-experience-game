@@ -1,0 +1,19 @@
+Godot Engine v4.7.2.stable.official.ed1daf0bf - https://godotengine.org
+
+[balance] res://data/balance.json · 生效 56 键
+[launch] seed=1 speed=1.00
+[content] res://data/content.json · 品项 5 · 事件 9 · 每日承诺 3
+[PASS] 肉肠上笼 · stock_meat=3
+[FAIL] 队首缺料不阻塞：乙已出餐离队 · queue=2
+[FAIL] 出餐计数为 1 · served_count=0
+[FAIL] 卖出 1 份 · sold=0
+[PASS] 甲仍在队首等待 · front=甲
+[balance] res://data/balance.json · 生效 56 键
+[launch] seed=1 speed=1.00
+[content] res://data/content.json · 品项 5 · 事件 9 · 每日承诺 3
+[SKIP] 不拆半单：当前代码没有打包区（修复前旧实现）
+[balance] res://data/balance.json · 生效 56 键
+[launch] seed=1 speed=1.00
+[content] res://data/content.json · 品项 5 · 事件 9 · 每日承诺 3
+[SKIP] 收摊浪费：当前代码没有打包区（修复前旧实现）
+[repro] 5 项检查，失败 3
