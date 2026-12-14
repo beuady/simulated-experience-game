@@ -1,0 +1,94 @@
+name: Release
+
+# 只有以 v 开头的 tag 才会触发；普通提交不触发。
+# tag 本身即发版标记，因此额外校验 vX.Y.Z（允许 -beta.1 之类后缀），不匹配直接失败。
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  GODOT_VERSION: 4.7.2
+  GODOT_STATUS: stable
+
+jobs:
+  release-windows:
+    name: Release Windows x86_64
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Validate tag
+        run: |
+          set -euo pipefail
+          tag="${GITHUB_REF_NAME}"
+          echo "tag: ${tag}"
+          if ! printf '%s' "${tag}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z][0-9A-Za-z.-]*)?$'; then
+            echo "::error::标签 '${tag}' 不是发版标记，期望形如 vX.Y.Z 或 vX.Y.Z-<后缀>，已终止发布。"
+            exit 1
+          fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download Godot ${{ env.GODOT_VERSION }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 -o godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-${GODOT_STATUS}/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64" "${RUNNER_TEMP}/godot"
+          chmod +x "${RUNNER_TEMP}/godot"
+          "${RUNNER_TEMP}/godot" --version
+
+      - name: Install export templates
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 -o templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-${GODOT_STATUS}/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_export_templates.tpz"
+          mkdir -p unpack
+          unzip -q templates.tpz -d unpack
+          dest="${HOME}/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_STATUS}"
+          mkdir -p "${dest}"
+          cp -R unpack/templates/. "${dest}/"
+          echo "templates at ${dest}:"
+          ls "${dest}" | head -20
+
+      - name: Import project
+        run: |
+          set -euo pipefail
+          "${RUNNER_TEMP}/godot" --headless --path . --import
+
+      - name: Export release
+        run: |
+          set -euo pipefail
+          mkdir -p build/windows
+          "${RUNNER_TEMP}/godot" --headless --path . --export-release "Windows Desktop" build/windows/EarlyBreakfast.exe
+          ls -lh build/windows
+          file build/windows/EarlyBreakfast.exe
+
+      - name: Package zip
+        run: |
+          set -euo pipefail
+          zipfile="build/EarlyBreakfast-${GITHUB_REF_NAME}-windows-x86_64.zip"
+          (cd build/windows && zip -9 -r "../EarlyBreakfast-${GITHUB_REF_NAME}-windows-x86_64.zip" .)
+          ls -lh "${zipfile}"
+
+      - name: Create Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          # 带后缀的 tag（如 v0.1.0-beta.1）标为预发布
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          files: build/EarlyBreakfast-${{ github.ref_name }}-windows-x86_64.zip
+          fail_on_unmatched_files: true
