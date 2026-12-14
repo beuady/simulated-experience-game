@@ -11,6 +11,7 @@ var theme: Theme
 var ui_scale := 1.0
 var compact := false
 var last_s := 0.0
+var last_vp := Vector2.ZERO
 var _prep_day := -1
 
 var root: Control
@@ -86,6 +87,10 @@ var settle_logs: Array = []
 var settle_rent: Label
 var settle_forecast: Label
 var settle_hint: Label
+var settle_scroll: ScrollContainer
+var settle_body: VBoxContainer
+var settle_footer: HBoxContainer
+var settle_button: Button
 var stamp: PanelContainer
 
 var choice_layer: Control
@@ -698,8 +703,20 @@ func _build_settle() -> void:
 	head.add_child(stamp)
 	v.add_child(head)
 
+	# 正文进滚动区：内容多时卡内滚动，不把卡片撑出屏幕。
+	settle_scroll = ScrollContainer.new()
+	settle_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	settle_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_AUTO
+	settle_scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	settle_scroll.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	v.add_child(settle_scroll)
+	settle_body = VBoxContainer.new()
+	settle_body.add_theme_constant_override("separation", 12)
+	settle_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	settle_scroll.add_child(settle_body)
+
 	settle_gross = _label("", &"MoneyBig")
-	v.add_child(settle_gross)
+	settle_body.add_child(settle_gross)
 
 	for i in range(7):
 		var row := HBoxContainer.new()
@@ -709,24 +726,42 @@ func _build_settle() -> void:
 		val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 		row.add_child(lab)
 		row.add_child(val)
-		v.add_child(row)
+		settle_body.add_child(row)
 		settle_rows.append({"label": lab, "value": val})
 
-	v.add_child(HSeparator.new())
+	settle_body.add_child(HSeparator.new())
 	for i in range(3):
 		var l := _label("", &"Sub")
 		l.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		v.add_child(l)
+		settle_body.add_child(l)
 		settle_logs.append(l)
 	settle_rent = _label("", &"Sub")
-	v.add_child(settle_rent)
+	settle_body.add_child(settle_rent)
 	settle_forecast = _label("", &"Sub")
 	settle_forecast.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	v.add_child(settle_forecast)
+	settle_body.add_child(settle_forecast)
+
+	# 底部动作区固定在卡片底：独立于滚动区，任何窗口高度下都完整可见。
+	settle_footer = HBoxContainer.new()
+	settle_footer.add_theme_constant_override("separation", 12)
 	settle_hint = _label("", &"Body")
-	settle_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	settle_hint.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	settle_hint.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	settle_hint.add_theme_color_override("font_color", Palette.SEAL_TEXT)
-	v.add_child(settle_hint)
+	settle_footer.add_child(settle_hint)
+	settle_button = _button("", &"Primary", _on_settle_action)
+	settle_button.custom_minimum_size = Vector2(200, 52)
+	settle_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	settle_footer.add_child(settle_button)
+	v.add_child(settle_footer)
+
+## 收摊卡的底部按钮与回车等价；只在收摊态推进，连点不会跨过下一天。
+func _on_settle_action() -> void:
+	if main == null:
+		return
+	if int(main.phase) != int(main.Phase.SETTLE):
+		return
+	main._after_settle()
 
 func _build_choice() -> void:
 	choice_layer = Control.new()
@@ -812,11 +847,13 @@ func _sync_scale(force: bool) -> void:
 	if comp:
 		# 紧凑窗口不把字号放到 1.85：829×390 上一屏放不下 7 字段 + 请求。
 		ui = minf(ui, 1.3)
-	if not force and is_equal_approx(ui, ui_scale) and comp == compact and is_equal_approx(s, last_s):
+	var vp := get_viewport().get_visible_rect().size
+	if not force and is_equal_approx(ui, ui_scale) and comp == compact and is_equal_approx(s, last_s) and vp == last_vp:
 		return
 	ui_scale = ui
 	compact = comp
 	last_s = s
+	last_vp = vp
 	# Keep the canvas in 1280x720 logical space; compensate small windows by
 	# enlarging UI units instead of transforming the layer (works with aspect=keep).
 	transform = Transform2D.IDENTITY
@@ -840,18 +877,32 @@ func _sync_scale(force: bool) -> void:
 		gb.add_theme_constant_override("separation", 1 if comp else 6)
 		g["top"].custom_minimum_size = Vector2(0, 1 if comp else 2)
 		g["bottom"].custom_minimum_size = Vector2(0, 1 if comp else 2)
-	if settle_card != null:
-		var ch := 370.0 if comp else 620.0
-		settle_card.custom_minimum_size = Vector2(760, ch)
-		settle_card.offset_top = -ch / 2.0
-		settle_card.offset_bottom = ch / 2.0
-	_apply_settle_compact(comp)
+	_layout_settle()
 	for b in key_row.get_children():
 		if b is Button:
 			b.custom_minimum_size = Vector2(72, 36) if comp else Vector2(72, 44) * ui
 	rent_bar.custom_minimum_size.y = 8.0 * ui
 
-## 紧凑窗口（844×390）结算卡：字号压到能塞进 370px 卡片。
+## 收摊卡尺寸：高度上限 = 视口高度 − 上下边距（24×2），内容多时由滚动区承担。
+## 底部动作区在滚动区之外，所以按钮不会被正文挤走。
+func _layout_settle() -> void:
+	if settle_card == null:
+		return
+	var vp := get_viewport().get_visible_rect().size
+	var w := minf(760.0, maxf(320.0, vp.x - 48.0))
+	var max_h := maxf(240.0, vp.y - 48.0)
+	var ch := minf(620.0, max_h)
+	settle_card.custom_minimum_size = Vector2(w, ch)
+	settle_card.offset_left = -w / 2.0
+	settle_card.offset_right = w / 2.0
+	settle_card.offset_top = -ch / 2.0
+	settle_card.offset_bottom = ch / 2.0
+	if settle_button != null:
+		# 触屏热区下限 44：紧凑模式不再缩小。
+		settle_button.custom_minimum_size = Vector2(minf(200.0, w * 0.32), 44.0 if compact else 52.0)
+	_apply_settle_compact(compact)
+
+## 紧凑模式：字号与行距按现有规则压小；卡片高度由 _layout_settle 按视口封顶。
 func _apply_settle_compact(comp: bool) -> void:
 	var pairs := [[settle_title, 20], [settle_gross, 22], [settle_rent, 13], [settle_forecast, 13], [settle_hint, 15]]
 	for pair in pairs:
@@ -1173,7 +1224,9 @@ func _refresh_settle() -> void:
 	settle_rent.add_theme_color_override("font_color", Palette.SEAL_TEXT if rent_gap > 0 else Palette.GOOD)
 	settle_forecast.visible = String(main.forecast_text) != ""
 	settle_forecast.text = "明日预报：%s" % main.forecast_text
-	settle_hint.text = "回车 → " + ("下一天" if int(main.day) < int(main.balance.get("days", 3)) else "交房租")
+	var next_label := "下一天" if int(main.day) < int(main.balance.get("days", 3)) else "交房租"
+	settle_hint.text = "回车 → " + next_label
+	settle_button.text = next_label
 	stamp.visible = true
 
 func _refresh_choice() -> void:

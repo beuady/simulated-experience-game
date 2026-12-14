@@ -1,0 +1,7 @@
+# 收摊卡底部按钮：可见性与点击验证（2026-12-14 11:03:30）
+--- window --winsize=1280x720 ---
+[click] window=(0, 0) viewport=[P: (0.0, 0.0), S: (1280.0, 720.0)] button=[P: (784.0, 582.0), S: (200.0, 52.0)] inside=true label=下一天 phase_before=3 hovered_button=true
+[click] phase_after=1 (0=TITLE 1=PREP 2=SERVICE 3=SETTLE 4=ENDING)
+--- window --winsize=844x390 ---
+[click] window=(0, 0) viewport=[P: (0.0, 0.0), S: (1280.0, 720.0)] button=[P: (784.0, 579.0), S: (200.0, 55.0)] inside=true label=下一天 phase_before=3 hovered_button=true
+[click] phase_after=1 (0=TITLE 1=PREP 2=SERVICE 3=SETTLE 4=ENDING)
