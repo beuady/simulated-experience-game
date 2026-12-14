@@ -12,7 +12,7 @@
 | # | 决策项 | 锁定结论 |
 |---|---|---|
 | 1 | 结构方案 | **方案 A：线性章节（6 关「老街这一月」）**；1 关 = 3 天营业周期，前 2 关教学，每关仅 +1 新元素、新增内容 ≤1 项 |
-| 2 | 跨关结转 | **金钱 30% 结转**（`clamp(base + floor(prev_cash * 0.30), min, max)`）；口碑保留并钳制 `[1.8, 4.8]`；街坊关系保留；生料与打包区清零；失败重试恢复关前快照，章节进度与最高印章保留 |
+| 2 | 跨关结转 | **金钱 30% 结转**（`clamp(base + floor(prev_cash * 0.30), min, max)`）；口碑保留并钳制 `[1.8, 4.8]`；街坊关系保留；**生料（蛋/肉备货）跨关继承（上限 `max_stock`）**，**打包区成品先结算浪费后清零、不继承**；失败重试恢复关前快照，章节进度与最高印章保留 |
 | 3 | 评价体系 | **账本 3 印章制（1–3 印）**；1-1 第三印定为 **「3 天里至少 1 天全天零断货」（`nostock_days_min: 1`）**，已通过 200-seed sim 验证（详见 §3.2） |
 | 4 | 1-5 事件 | 新增事件 **`rush_hour`（早高峰波峰）**，不复用 `delivery_late`（详见 §4.1.2） |
 | 5 | 手感调平 | 当前 12s 耐心下好打法零断货仅 32.7%、离开 17.4%；**M1 将全局默认 `patience` 从 `12.0` 上调至 `14.0`**（实测零断货升至 51.7%、离开降至 13.5%，详见 §5） |
@@ -43,7 +43,11 @@
   - 若 `prev_end_cash <= 0`（如免租关边缘或被街坊留下），结转增量为 `0`，直接使用 `start_money_base`（并受 `min` 保底）。
 - **口碑**：`next_rep = clamp(prev_rep, 1.8, 4.8)`。
 - **街坊关系**：`guest_relations[guest_id]` 字典原样带入下一关（记录 `status: "unmet"|"fulfilled"|"broken"`、`fulfilled_count`、`broken_count`）。已兑现过的街坊在后续关卡开场账本多一句熟人问候，并在该关首次光顾触发轻量熟客回馈（默认 `+1` 随行熟客或小费概率 `+0.05`，可通过 `content.json` 配置）。
-- **库存清零**：生料（`stock_egg`、`stock_meat`）与打包区（`packed`）每关收摊后彻底清零。
+- **生料继承（`stock_egg / stock_meat`）**：
+  - 关末剩余的蛋与肉生料直接带入下一关第 1 天开局：`next_stock_egg = min(prev_stock_egg, max_stock)`，`next_stock_meat = min(prev_stock_meat, max_stock)`（`max_stock` 默认 30，或取下一关起始备货上限）；
+  - 下一关开局 PREP 阶段直接可见并计入初始库存，玩家在此基础上决定是否额外补货（不再重复扣款）。
+- **打包区成品不继承**：
+  - 关末先按现有规则将打包区未售出成品（及在笼未蒸完份数）结算为 `waste_units / waste_cost`（并计入零断货回收基数），结算完成后**彻底清零**，不带入下一关。
 
 ### 2.2 关前快照与失败重试（状态机）
 
@@ -53,6 +57,8 @@
 pre_snapshot = {
     "cash": computed_start_money,           # 本关实际开局资金（分）
     "rep": computed_start_rep,              # 本关实际开局口碑
+    "stock_egg": carried_stock_egg,         # 继承的生料蛋
+    "stock_meat": carried_stock_meat,       # 继承的生料肉
     "guest_relations": campaign_guest_relations.duplicate(true)
 }
 ```
@@ -140,7 +146,8 @@ M1 范围：**关卡框架 + 目标判定器 + 快照/结转 + 印章判定 + �
   "rep_min": 1.8,
   "rep_max": 4.8,
   "keep_guest_relations": true,
-  "reset_stock": true
+  "carry_raw_stock": true,
+  "reset_packed": true
 },
 "chapters": [
   {
@@ -279,7 +286,8 @@ M1 范围：**关卡框架 + 目标判定器 + 快照/结转 + 印章判定 + �
 - **M1 布局（精简列表，1280×720 与 844×390 共用一套双栏/单栏自适应）**：
   - 顶栏：`第一章 · 老街这一月` + `已获印章 X / 9`（M2 变为 `/ 18`）；
   - 关卡行（M1 显示 1-1 ~ 1-3，1-4 ~ 1-6 标「敬请期待 / 锁」）：每行只含 4 项信息——`[关号+关名]`、`[新元素短标]`、`[3 枚印章图标 ●●○]`、`[开张 / 锁]`；
-  - 选中行底部一行预览：`本关目标：{primary_goals} · 开局资金 ¥{cash}（含 30% 结转）`；
+  - 选中行底部一行预览：`本关目标：{primary_goals} · 开局资金 ¥{cash}（含 30% 结转）· 继承备货 蛋{egg} 肉{meat}`；
+  - 下一关第 1 天 PREP 顶部提示（当继承生料 > 0 时显示）：`继承备货 蛋{egg} 肉{meat}（打包成品已清零）`；
   - M1 阶段进度先保存在内存（同会话可连闯 1-1 → 1-3、失败重打、返回列表重玩），M2 接 `SaveManager` 落 `user://zaodian_save.json`（数据结构从 M1 起按 §2.2 的 `campaign_state / level_records` 建好，M2 只需加序列化读写，零返工）。
 - **关内最小改动**：
   - 左上角 `DayLine`：`1-1 清晨开张 · 第 1/3 天`；
@@ -305,6 +313,9 @@ M1 范围：**关卡框架 + 目标判定器 + 快照/结转 + 印章判定 + �
 2. **M1 分关验证**：`econ_sim.gd` 新增 `--level=1-1|1-2|1-3` 与 `--campaign`（1-1→1-3 串联跑结转）开关：
    - 1-1 / 1-2 / 1-3 均只开放 3 个基础品项（`egg / meat / mixed`，蒸时仅 3–4s，无 5s 双料与双倍单一原料抢料压力），在 `patience = 14.0` 下好打法通关率目标 **≥85%**、1-1 教学第三印（`nostock_days_min: 1`）达成率目标 **≥80%**；
    - 1-4 解锁 `double_egg`、1-5 解锁 `double_meat` 后单份蒸时拉长至 5s 且单一原料消耗翻倍，构成中后段真正的难度阶梯；若 M2 全 5 品项关卡（1-5 / 1-6）实测好打法零断货仍略低于 55%，再将 `patience` 从 `14.0` 微调至 `15.0`（或仅把双料蒸时从 5s 微调至 4.5s）。
+3. **生料继承的经济影响与防套利观察**：
+   - 生料 100% 跨关继承会直接降低下一关第 1 天的备货现金支出；同时存在「第 3 天收摊前故意用余钱囤满生料（绕过 30% 现金结转）」的套利风险。
+   - 在 `econ_sim --campaign` 串联调参时重点观测继承生料后的后段通关率：若 1-4 ~ 1-6 明显过松，优先给继承生料增加单独封顶（如 `carry_stock_max = 10` 蛋 / `10` 肉），其次再微调 1-4 ~ 1-6 房租 +¥5~¥10。
 
 ---
 
@@ -312,9 +323,10 @@ M1 范围：**关卡框架 + 目标判定器 + 快照/结转 + 印章判定 + �
 
 ### M1（框架 + 前 3 关 + 手感调平）—— 约 5.5 人日
 - [ ] `data/balance.json`：`patience` 12.0 → 14.0
-- [ ] `data/content.json`：升至 `schema_version: 2`，写入 `carryover`、`rush_hour` 事件定义与 1-1 ~ 1-3 配置（均仅开 `egg / meat / mixed`）
+- [ ] `data/content.json`：升至 `schema_version: 2`，写入 `carryover`（`carry_raw_stock: true, reset_packed: true`）、`rush_hour` 事件定义与 1-1 ~ 1-3 配置（均仅开 `egg / meat / mixed`）
 - [ ] `src/level_goals.gd`：实现 M1 所需的 8 种目标类型（含 `daily_commit_done_min`）与 0–3 印判定及进度文本
-- [ ] `src/main.gd`：`LevelManager` 参数覆写（`_orderable_items()` 严格读 `level.unlocked_items`，忽略全局 `available_from_day`）、30% 结转公式、`pre_snapshot` 失败重试、重玩不覆盖主进度、旧单局回退
+- [ ] `src/main.gd`：`LevelManager` 参数覆写（`_orderable_items()` 严格读 `level.unlocked_items`，忽略全局 `available_from_day`）、30% 金钱结转 + 生料跨关继承（`max_stock` 封顶）+ 打包区结算浪费后清零、`pre_snapshot`（含继承生料）失败重试、重玩不覆盖主进度、旧单局回退
+- [ ] 生料继承与打包清零 AC：通关后剩余 `stock_egg/stock_meat` 带入下一关开局并显示「继承备货 蛋X 肉Y」；`packed` 先结算 `waste_units/waste_cost` 再清零不带入；失败重打恢复关前快照生料
 - [ ] 品项隔离 AC：1-1 ~ 1-3 PREP 不显示双蛋/双肉价格行、营业中按键 4/5 no-op、顾客不点双蛋/双肉；1-4 仅解锁 `double_egg`；1-5 解锁 `double_meat`；1-6 全 5 品项
 - [ ] `src/ui/game_ui.gd`：最简关卡选择页、关内目标进度栏、关末 3 印结算卡（1280×720 与 844×390 通过）
 - [ ] `tools/econ_sim.gd`：支持 `--level` 与 `--campaign`，跑出 1-1 ~ 1-3 200-seed 验收表
