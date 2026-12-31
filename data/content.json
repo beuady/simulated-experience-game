@@ -3,8 +3,8 @@
   "items": [
     {
       "id": "egg",
-      "name": "蛋肠",
-      "short": "蛋肠",
+      "name": "Egg Bagel",
+      "short": "Egg",
       "icon": "egg_roll",
       "cost": {
         "egg": 1,
@@ -24,8 +24,8 @@
     },
     {
       "id": "meat",
-      "name": "肉肠",
-      "short": "肉肠",
+      "name": "Bacon Bagel",
+      "short": "Bacon",
       "icon": "meat_roll",
       "cost": {
         "egg": 0,
@@ -45,8 +45,8 @@
     },
     {
       "id": "mixed",
-      "name": "蛋肉肠",
-      "short": "蛋肉",
+      "name": "BEC Bagel",
+      "short": "BEC",
       "icon": "mixed_roll",
       "cost": {
         "egg": 1,
@@ -66,8 +66,8 @@
     },
     {
       "id": "double_egg",
-      "name": "双蛋肠",
-      "short": "双蛋",
+      "name": "Double Egg Bagel",
+      "short": "2-Egg",
       "icon": "double_egg_roll",
       "cost": {
         "egg": 2,
@@ -87,8 +87,8 @@
     },
     {
       "id": "double_meat",
-      "name": "双肉肠",
-      "short": "双肉",
+      "name": "Double Bacon Bagel",
+      "short": "2-Bacon",
       "icon": "double_meat_roll",
       "cost": {
         "egg": 0,
@@ -110,8 +110,8 @@
   "events": [
     {
       "id": "rain",
-      "name": "雨",
-      "note": "人少 · 进价涨",
+      "name": "Rain",
+      "note": "Fewer people · costs up",
       "cust": 0.7,
       "cost": 1.2,
       "egg_bias": 1.0,
@@ -122,13 +122,13 @@
       "fee": 0,
       "bonus": 0,
       "forecastable": true,
-      "forecast_text": "明天多半有雨，也可能只是阴。",
+      "forecast_text": "Rain is likely tomorrow — or at least gray skies.",
       "choice": null
     },
     {
       "id": "rival",
-      "name": "隔壁新摊",
-      "note": "客人被抢走一些",
+      "name": "New Cart Next Door",
+      "note": "Some customers get poached",
       "cust": 0.75,
       "cost": 1.0,
       "egg_bias": 1.0,
@@ -139,13 +139,13 @@
       "fee": 0,
       "bonus": 0,
       "forecastable": true,
-      "forecast_text": "旁边好像要支个新摊子。",
+      "forecast_text": "A new cart might set up right next door.",
       "choice": null
     },
     {
       "id": "friends",
-      "name": "熟客带朋友",
-      "note": "今天人多",
+      "name": "Regulars Bring Friends",
+      "note": "Busier today",
       "cust": 1.3,
       "cost": 1.0,
       "egg_bias": 1.0,
@@ -156,13 +156,13 @@
       "fee": 0,
       "bonus": 0,
       "forecastable": true,
-      "forecast_text": "明天可能有熟客带朋友来。",
+      "forecast_text": "Regulars may bring friends tomorrow.",
       "choice": null
     },
     {
       "id": "exam",
-      "name": "考试周",
-      "note": "蛋肉肠更受欢迎",
+      "name": "Finals Week",
+      "note": "BEC bagels sell best",
       "cust": 1.0,
       "cost": 1.0,
       "egg_bias": 1.0,
@@ -173,13 +173,13 @@
       "fee": 0,
       "bonus": 0,
       "forecastable": true,
-      "forecast_text": "明天学校考试，蛋肉肠会好卖。",
+      "forecast_text": "School exams tomorrow — BEC bagels will be popular.",
       "choice": null
     },
     {
       "id": "cold",
-      "name": "突然降温",
-      "note": "蛋肠好卖，肉肠少人点",
+      "name": "Cold Snap",
+      "note": "Egg bagels fly, bacon slows",
       "cust": 1.1,
       "cost": 1.0,
       "egg_bias": 1.5,
@@ -190,13 +190,13 @@
       "fee": 0,
       "bonus": 0,
       "forecastable": true,
-      "forecast_text": "明天要降温，记得多备蛋肠。",
+      "forecast_text": "A cold snap tomorrow — stock more egg bagels.",
       "choice": null
     },
     {
       "id": "supply",
-      "name": "原料断供",
-      "note": "进价涨",
+      "name": "Supply Shortage",
+      "note": "Costs go up",
       "cust": 1.0,
       "cost": 1.4,
       "egg_bias": 1.0,
@@ -212,8 +212,8 @@
     },
     {
       "id": "inspection",
-      "name": "城管检查",
-      "note": "罚了一笔",
+      "name": "Health Inspection",
+      "note": "Fined a fee",
       "cust": 1.0,
       "cost": 1.0,
       "egg_bias": 1.0,
@@ -229,8 +229,8 @@
     },
     {
       "id": "delivery_late",
-      "name": "送货车晚到",
-      "note": "要么少备一种料，要么加急",
+      "name": "Late Delivery",
+      "note": "Stock less of one, or pay the rush fee",
       "cust": 1.0,
       "cost": 1.0,
       "egg_bias": 1.0,
@@ -245,7 +245,7 @@
       "choice": [
         {
           "id": "wait",
-          "label": "等货，今天蛋最多备到 4 份",
+          "label": "Wait for the truck — egg stock capped at 4 today",
           "effect": {
             "stock_cap": {
               "egg": 4
@@ -254,7 +254,7 @@
         },
         {
           "id": "rush",
-          "label": "加急，花 ¥3",
+          "label": "Rush it for $3",
           "effect": {
             "cash": -300
           }
@@ -263,8 +263,8 @@
     },
     {
       "id": "clear",
-      "name": "晴",
-      "note": "寻常的一天",
+      "name": "Clear",
+      "note": "An ordinary day",
       "cust": 1.0,
       "cost": 1.0,
       "egg_bias": 1.0,
@@ -275,13 +275,13 @@
       "fee": 0,
       "bonus": 0,
       "forecastable": true,
-      "forecast_text": "明天看着是晴天。",
+      "forecast_text": "Tomorrow looks sunny.",
       "choice": null
     },
     {
       "id": "rush_hour",
-      "name": "早高峰抢单",
-      "note": "赶上班的人挤成一团 · 客流增、来得更急",
+      "name": "Morning Rush",
+      "note": "Commuters crowd in · more people, faster",
       "cust": 1.35,
       "gap_mul": 0.75,
       "cost": 1.0,
@@ -293,7 +293,7 @@
       "fee": 0,
       "bonus": 0,
       "forecastable": true,
-      "forecast_text": "明天早高峰会特别挤，提前多蒸几份进打包区。",
+      "forecast_text": "Tomorrow's rush will be packed — pre-cook a few into the to-go tray.",
       "choice": null
     }
   ],
@@ -321,8 +321,8 @@
   "daily_commitments": [
     {
       "id": "volume",
-      "name": "走量",
-      "desc": "卖出 {target} 份",
+      "name": "Volume",
+      "desc": "Sell {target} items",
       "metric": "sold",
       "target_source": "day_target",
       "target_key": "",
@@ -330,12 +330,12 @@
       "reward": {
         "cash": 800
       },
-      "hint": "低价、多备，客人越多越好"
+      "hint": "Low prices, stock up — more customers come"
     },
     {
       "id": "margin",
-      "name": "毛利",
-      "desc": "今日毛利 ≥ ¥{margin}",
+      "name": "Margin",
+      "desc": "Today's gross ≥ ${margin}",
       "metric": "gross",
       "target_source": "balance_key",
       "target_key": "commit_margin_target",
@@ -343,12 +343,12 @@
       "reward": {
         "rep": 0.3
       },
-      "hint": "高价、少备，卖一份赚一份"
+      "hint": "High prices, stock light — profit on every sale"
     },
     {
       "id": "nostock",
-      "name": "零断货",
-      "desc": "全天零断货",
+      "name": "No Stockouts",
+      "desc": "No stockouts all day",
       "metric": "stockouts",
       "target_source": "literal",
       "target_key": "",
@@ -356,13 +356,13 @@
       "reward": {
         "rent_cut": 1200
       },
-      "hint": "多备，宁可剩也不能断"
+      "hint": "Stock heavy — leftovers beat a sellout"
     }
   ],
   "guests": [
     {
       "id": "wang",
-      "name": "王阿姨",
+      "name": "Mrs. Alvarez",
       "appear": {
         "days": [
           1,
@@ -379,7 +379,7 @@
     },
     {
       "id": "student",
-      "name": "学生小妹",
+      "name": "Zoe",
       "appear": {
         "days": [
           1,
@@ -395,7 +395,7 @@
     },
     {
       "id": "li",
-      "name": "小李",
+      "name": "Leo",
       "appear": {
         "days": [
           2
@@ -410,7 +410,7 @@
     },
     {
       "id": "zhou",
-      "name": "工地老周",
+      "name": "Big Mike",
       "appear": {
         "days": [
           2
@@ -425,12 +425,12 @@
     },
     {
       "id": "chen",
-      "name": "夜班护士小陈",
+      "name": "Nurse Chen",
       "level_only": true,
       "verbal": true,
-      "verbal_text": "下夜班前随口说：明早要是有一份蛋肉肠就好了。",
-      "met_text": "小陈记住了你的摊子，说以后下夜班还来。",
-      "lost_text": "小陈没等到那份蛋肉肠，之后再没来过。",
+      "verbal_text": "She mentions on her way out: a BEC bagel would be perfect before her shift ends.",
+      "met_text": "Nurse Chen remembers your cart — she'll stop by after night shifts.",
+      "lost_text": "Nurse Chen didn't get her BEC bagel, and never came back.",
       "appear": {
         "days": [
           2,
@@ -449,12 +449,12 @@
       "id": "wang_keep_egg",
       "guest_id": "wang",
       "offer_day": 2,
-      "title": "给王阿姨的孙子留一份",
-      "body": "王阿姨想每天给孙子带一份蛋肠。",
+      "title": "Hold one for the grandkid",
+      "body": "Hold a bagel for her grandson",
       "options": [
         {
           "id": "accept",
-          "label": "答应，每天留 1 蛋",
+          "label": "Yes — hold 1 egg bagel daily",
           "reserve": {
             "egg": 1
           },
@@ -462,7 +462,7 @@
         },
         {
           "id": "decline",
-          "label": "婉拒，照常卖"
+          "label": "Decline, sell as usual"
         }
       ],
       "fulfill": {
@@ -478,19 +478,19 @@
         "rep": -0.3,
         "flag": "wang_broken"
       },
-      "settle_text_fulfill": "王阿姨的孙子吃上了你留的蛋肠。",
-      "settle_text_breach": "王阿姨今天没等到那份蛋肠。"
+      "settle_text_fulfill": "Mrs. Alvarez's grandson got the egg bagel you saved.",
+      "settle_text_breach": "Mrs. Alvarez waited for an egg bagel that never came."
     },
     {
       "id": "zhou_wholesale",
       "guest_id": "zhou",
       "offer_day": 2,
-      "title": "工地的每天 5 份",
-      "body": "工地每天订 5 份蛋肉肠，批发少 ¥1。",
+      "title": "Crew order: 5 a day",
+      "body": "Crew: 5 BEC bagels a day, $1 off",
       "options": [
         {
           "id": "accept",
-          "label": "答应，每天留 5 份",
+          "label": "Yes — hold 5 daily",
           "reserve": {
             "egg": 5,
             "meat": 5
@@ -499,7 +499,7 @@
         },
         {
           "id": "decline",
-          "label": "不接"
+          "label": "Pass"
         }
       ],
       "fulfill": {
@@ -515,19 +515,19 @@
         "rep": -0.2,
         "flag": "zhou_broken"
       },
-      "settle_text_fulfill": "老周拿走了 5 份蛋肉肠。",
-      "settle_text_breach": "老周只拿到 {n}/5 份，脸色不太好。"
+      "settle_text_fulfill": "Big Mike took all 5 BEC bagels.",
+      "settle_text_breach": "Big Mike only got {n}/5 — he was not happy."
     },
     {
       "id": "student_exam_discount",
       "guest_id": "student",
       "offer_day": 2,
-      "title": "考试周的折扣",
-      "body": "小妹说考试周能不能便宜一块。",
+      "title": "Finals week discount",
+      "body": "Finals week: $1 off egg bagels",
       "options": [
         {
           "id": "accept",
-          "label": "答应，第 2 天蛋肠 −¥1",
+          "label": "Yes — egg bagel −$1 on Day 2",
           "reserve": {},
           "duration": "daily",
           "discount": {
@@ -538,7 +538,7 @@
         },
         {
           "id": "decline",
-          "label": "不便宜"
+          "label": "No discount"
         }
       ],
       "fulfill": {
@@ -552,19 +552,19 @@
       "breach": {
         "flag": "student_broken"
       },
-      "settle_text_fulfill": "小妹带了两个同学来。",
+      "settle_text_fulfill": "Zoe brought two classmates along.",
       "settle_text_breach": ""
     },
     {
       "id": "li_credit",
       "guest_id": "li",
       "offer_day": 2,
-      "title": "小李赊账",
-      "body": "小李想赊 ¥6，明天还 ¥8。",
+      "title": "Leo's tab",
+      "body": "Borrow $6, pay back $8",
       "options": [
         {
           "id": "accept",
-          "label": "让他赊",
+          "label": "Spot him the $6",
           "reserve": {},
           "duration": "daily",
           "loan": {
@@ -575,7 +575,7 @@
         },
         {
           "id": "decline",
-          "label": "介绍他去隔壁修车铺"
+          "label": "Send him to the repair shop next door"
         }
       ],
       "fulfill": {
@@ -587,7 +587,7 @@
       "breach": {
         "flag": "li_broken"
       },
-      "settle_text_fulfill": "小李把赊的账还了。",
+      "settle_text_fulfill": "Leo paid back what he owed.",
       "settle_text_breach": ""
     }
   ],
@@ -600,16 +600,16 @@
     ],
     "texts": {
       "rain": [
-        "明天多半有雨，也可能只是阴。",
-        "收摊时听天气预报说，明天要下雨。"
+        "Rain is likely tomorrow — or at least gray skies.",
+        "The forecast at closing said rain tomorrow."
       ],
       "cold": [
-        "明天要降温，记得多备蛋肠。",
-        "明天可能冷一阵。"
+        "A cold snap is coming — stock more egg bagels.",
+        "It may turn cold tomorrow."
       ],
       "clear": [
-        "明天看着是晴天。",
-        "明天应该是个好天。"
+        "Tomorrow looks sunny.",
+        "Tomorrow should be a nice day."
       ]
     }
   },
@@ -617,53 +617,53 @@
     {
       "id": "kept_by_street",
       "priority": 50,
-      "title": "被街坊留下",
+      "title": "Saved by the Street",
       "conditions": {
         "rent_paid": false,
         "commitments_done_min": 2
       },
-      "para": "「{shop}」的房租没交上，可王阿姨、老周他们凑了钱。这条街没让你走。",
-      "identity": "老好人"
+      "para": "'{shop}' came up short on rent — but Mrs. Alvarez, Big Mike and the others chipped in. The street didn't let you go.",
+      "identity": "Soft Heart"
     },
     {
       "id": "keep_promise",
       "priority": 40,
-      "title": "守诺的街坊店",
+      "title": "The Corner's Word",
       "conditions": {
         "rent_paid": true,
         "commitments_done_min": 2
       },
-      "para": "「{shop}」交上了房租，也守住了一个个答应过街坊的小事。你在这条街上有了名字。",
-      "identity": "手艺人"
+      "para": "'{shop}' made the rent and kept every small promise to the neighborhood. This street knows your name now.",
+      "identity": "Craftsperson"
     },
     {
       "id": "shrewd",
       "priority": 30,
-      "title": "精明的过客",
+      "title": "Sharp Operator",
       "conditions": {
         "rent_paid": true,
         "commitments_broken_min": 2
       },
-      "para": "「{shop}」赚到了钱，房租也交上了。只是那些答应过的事，多半没兑现。",
-      "identity": "生意人"
+      "para": "'{shop}' made money and paid the rent. But most of the promises you made slipped by.",
+      "identity": "Business Mind"
     },
     {
       "id": "survive",
       "priority": 20,
-      "title": "撑着",
+      "title": "Holding On",
       "conditions": {
         "rent_paid": true
       },
-      "para": "「{shop}」撑过来了。房租交上了，但这条街还没真正认识你。",
-      "identity": "普通人"
+      "para": "'{shop}' made it through. The rent is paid, but the street doesn't really know you yet.",
+      "identity": "Ordinary Joe"
     },
     {
       "id": "fold",
       "priority": 0,
-      "title": "收摊",
+      "title": "Closed Up",
       "conditions": {},
-      "para": "你把「{shop}」的摊子收了。钱不够交房租，这条街还没来得及记住你。",
-      "identity": "普通人"
+      "para": "You packed up {shop}. Without the rent, the street never had time to remember you.",
+      "identity": "Ordinary Joe"
     }
   ],
   "steamer": {
@@ -700,16 +700,16 @@
   "chapters": [
     {
       "id": "ch1",
-      "title": "老街这一月",
+      "title": "A Month on Main Street",
       "planned_levels": 6,
       "levels": [
         {
           "id": "1-1",
           "index": 1,
-          "title": "清晨开张",
-          "subtitle": "把第一笼肠粉蒸热",
+          "title": "First Light",
+          "subtitle": "Get the first warmer going",
           "is_tutorial": true,
-          "new_element_tag": "蒸笼与打包出餐",
+          "new_element_tag": "Warmer & to-go tray",
           "days": 3,
           "start_money_base": 4500,
           "start_money_min": 4000,
@@ -741,19 +741,19 @@
             {
               "type": "total_sold",
               "target": 24,
-              "label": "3天累计卖出 24 份"
+              "label": "Sell 24 items over 3 days"
             }
           ],
           "stamp_rules": {
             "stamp2": {
               "type": "min_end_cash",
               "target": 5500,
-              "label": "收摊余钱 ≥ ¥55"
+              "label": "Cash left ≥ $55"
             },
             "stamp3": {
               "type": "nostock_days_min",
               "target": 1,
-              "label": "至少 1 天全天零断货"
+              "label": "At least 1 day with zero stockouts"
             }
           },
           "unlocks_next": [
@@ -763,10 +763,10 @@
         {
           "id": "1-2",
           "index": 2,
-          "title": "雨天与王阿姨",
-          "subtitle": "看天备货，留份熟客肠粉",
+          "title": "Rain & Mrs. Alvarez",
+          "subtitle": "Read the sky, hold a regular's bagel",
           "is_tutorial": true,
-          "new_element_tag": "天气预报 + 王阿姨预留",
+          "new_element_tag": "Forecast + Mrs. Alvarez's hold",
           "days": 3,
           "start_money_base": 4000,
           "start_money_min": 3800,
@@ -800,25 +800,25 @@
             {
               "type": "rent_paid",
               "target": 1,
-              "label": "第 3 天交上 ¥80 房租"
+              "label": "Pay $80 rent on Day 3"
             },
             {
               "type": "guest_specific_fulfilled",
               "guest_id": "wang",
               "target": 1,
-              "label": "兑现王阿姨的预留承诺"
+              "label": "Keep Mrs. Alvarez's hold promise"
             }
           ],
           "stamp_rules": {
             "stamp2": {
               "type": "min_end_cash",
               "target": 2000,
-              "label": "交租后余钱 ≥ ¥20"
+              "label": "Cash after rent ≥ $20"
             },
             "stamp3": {
               "type": "guest_zero_breach_and_min",
               "target": 1,
-              "label": "街坊 0 违约且兑现 ≥ 1 项"
+              "label": "Guests: 0 breaches & ≥ 1 promise kept"
             }
           },
           "unlocks_next": [
@@ -828,10 +828,10 @@
         {
           "id": "1-3",
           "index": 3,
-          "title": "考试周与每日立誓",
-          "subtitle": "选定每日承诺，攒出好口碑",
+          "title": "Finals Week & Daily Vows",
+          "subtitle": "Pick a daily vow, build your reputation",
           "is_tutorial": false,
-          "new_element_tag": "每日承诺三选一",
+          "new_element_tag": "Daily vow: pick one of three",
           "days": 3,
           "start_money_base": 4000,
           "start_money_min": 3800,
@@ -869,24 +869,24 @@
             {
               "type": "min_rep",
               "target": 3.3,
-              "label": "第 3 天收摊口碑 ≥ 3.3"
+              "label": "Reputation ≥ 3.3 at Day 3 close"
             },
             {
               "type": "rent_paid",
               "target": 1,
-              "label": "第 3 天交上 ¥60 房租"
+              "label": "Pay $60 rent on Day 3"
             }
           ],
           "stamp_rules": {
             "stamp2": {
               "type": "daily_commit_done_min",
               "target": 2,
-              "label": "达成每日承诺 ≥ 2 次"
+              "label": "Hit daily vow ≥ 2 times"
             },
             "stamp3": {
               "type": "guest_zero_breach_and_min",
               "target": 1,
-              "label": "街坊 0 违约且兑现 ≥ 1 项"
+              "label": "Guests: 0 breaches & ≥ 1 promise kept"
             }
           },
           "unlocks_next": [
@@ -896,10 +896,10 @@
         {
           "id": "1-4",
           "index": 4,
-          "title": "工地大单与双蛋肠",
-          "subtitle": "接住工地的单子，蒸出双蛋的厚度",
+          "title": "Crew Order & Double Egg",
+          "subtitle": "Take the crew order, cook the double egg",
           "is_tutorial": false,
-          "new_element_tag": "解锁双蛋肠",
+          "new_element_tag": "Unlock Double Egg Bagel",
           "days": 3,
           "start_money_base": 4200,
           "start_money_min": 4000,
@@ -943,24 +943,24 @@
             {
               "type": "nostock_days_min",
               "target": 1,
-              "label": "3 天内至少 1 天全天零断货"
+              "label": "At least 1 zero-stockout day in 3 days"
             },
             {
               "type": "rent_paid",
               "target": 1,
-              "label": "第 3 天交上 ¥85 房租"
+              "label": "Pay $85 rent on Day 3"
             }
           ],
           "stamp_rules": {
             "stamp2": {
               "type": "min_end_cash",
               "target": 2500,
-              "label": "交租后余钱 ≥ ¥25"
+              "label": "Cash after rent ≥ $25"
             },
             "stamp3": {
               "type": "guest_zero_breach_and_min",
               "target": 1,
-              "label": "街坊 0 违约且兑现 ≥ 1 项"
+              "label": "Guests: 0 breaches & ≥ 1 promise kept"
             }
           },
           "unlocks_next": [
@@ -970,10 +970,10 @@
         {
           "id": "1-5",
           "index": 5,
-          "title": "早高峰与双肉肠",
-          "subtitle": "赶上班的人挤成一团，双肉肠顶上去",
+          "title": "Rush Hour & 2× Bacon",
+          "subtitle": "Commuters crowd in — bring out the double bacon",
           "is_tutorial": false,
-          "new_element_tag": "早高峰 + 双肉肠",
+          "new_element_tag": "Morning Rush + Double Bacon",
           "days": 3,
           "start_money_base": 4400,
           "start_money_min": 4200,
@@ -1023,29 +1023,29 @@
               "event_id": "rush_hour",
               "max_stockouts": 3,
               "target": 1,
-              "label": "扛过第 2 天早高峰（失客 ≤ 3）"
+              "label": "Survive Day 2 Morning Rush (≤ 3 walkouts)"
             },
             {
               "type": "total_gross",
               "target": 16500,
-              "label": "3 天累计毛利 ≥ ¥165"
+              "label": "3-day gross ≥ $165"
             },
             {
               "type": "rent_paid",
               "target": 1,
-              "label": "第 3 天交上 ¥95 房租"
+              "label": "Pay $95 rent on Day 3"
             }
           ],
           "stamp_rules": {
             "stamp2": {
               "type": "min_end_cash",
               "target": 3000,
-              "label": "交租后余钱 ≥ ¥30"
+              "label": "Cash after rent ≥ $30"
             },
             "stamp3": {
               "type": "guest_zero_breach_and_min",
               "target": 2,
-              "label": "街坊 0 违约且兑现 ≥ 2 项"
+              "label": "Guests: 0 breaches & ≥ 2 promises kept"
             }
           },
           "unlocks_next": [
@@ -1055,10 +1055,10 @@
         {
           "id": "1-6",
           "index": 6,
-          "title": "老街月考",
-          "subtitle": "交上房租、守住承诺，让整条街记住你",
+          "title": "Main Street Final",
+          "subtitle": "Make the rent, keep your word, be remembered",
           "is_tutorial": false,
-          "new_element_tag": "夜班护士小陈",
+          "new_element_tag": "Nurse Chen",
           "days": 3,
           "start_money_base": 4600,
           "start_money_min": 4400,
@@ -1114,30 +1114,30 @@
             {
               "type": "rent_paid",
               "target": 1,
-              "label": "第 3 天交上 ¥115 房租"
+              "label": "Pay $115 rent on Day 3"
             },
             {
               "type": "guest_fulfilled_min",
               "target": 2,
-              "label": "街坊兑现 ≥ 2 项"
+              "label": "Fulfill ≥ 2 guest promises"
             },
             {
               "type": "min_rep",
               "target": 3.5,
-              "label": "第 3 天收摊口碑 ≥ 3.5"
+              "label": "Reputation ≥ 3.5 at Day 3 close"
             }
           ],
           "stamp_rules": {
             "stamp2": {
               "type": "daily_commit_done_min",
               "target": 2,
-              "label": "达成每日承诺 ≥ 2 次"
+              "label": "Hit daily vow ≥ 2 times"
             },
             "stamp3": {
               "type": "guest_zero_breach_and_met",
               "guest_id": "chen",
               "target": 1,
-              "label": "街坊 0 违约且小陈未流失"
+              "label": "Guests: 0 breaches & Nurse Chen not lost"
             }
           },
           "unlocks_next": []

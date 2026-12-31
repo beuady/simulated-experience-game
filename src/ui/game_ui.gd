@@ -179,6 +179,14 @@ func build(owner_node: Node) -> void:
 	layer = 10
 	var body := _load_font("res://assets/fonts/NotoSansSC-Subset.ttf", true)
 	var pixel := _load_font("res://assets/fonts/FusionPixel12.woff2", false)
+	# 英文字形补全：正文子集缺 $ @ Q ^ 四个 ASCII 字形；桌面用系统无衬线补，Web/缺系统字体时退到内嵌像素字体
+	if body != null:
+		var sys := SystemFont.new()
+		sys.font_names = PackedStringArray(["Helvetica Neue", "Arial", "Segoe UI", "DejaVu Sans", "Liberation Sans"])
+		var fb: Array = [sys]
+		if pixel != null:
+			fb.append(pixel)
+		body.fallbacks = fb
 	ZaodianTheme.skin_enabled = main == null or String(main.render_mode) != "2d"
 	theme = ZaodianTheme.build(body, pixel)
 	tile_style = _flat(Palette.PAPER_ALT, 8)
@@ -496,7 +504,7 @@ func _build_ledger() -> void:
 	var guest_head_row := HBoxContainer.new()
 	guest_head_row.add_theme_constant_override("separation", 6)
 	guest_head_row.add_child(_ui_icon("ui.neighbor", 16))
-	guest_head_row.add_child(_label("街坊的请求（最多答应 2 件）", &"Sub"))
+	guest_head_row.add_child(_label("Neighbors ask (up to 2 promises)", &"Sub"))
 	guest_box.add_child(guest_head_row)
 	guest_rows = []
 	for c in main.guest_commitment_defs:
@@ -507,9 +515,9 @@ func _build_ledger() -> void:
 		offer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		offer.clip_text = true
 		row.add_child(offer)
-		var acc := _button("答应", &"Compact", func(): main.accept_commitment(cid))
+		var acc := _button("Accept", &"Compact", func(): main.accept_commitment(cid))
 		acc.custom_minimum_size = Vector2(48, 24)
-		var dec := _button("婉拒", &"Compact", func(): main.decline_commitment(cid))
+		var dec := _button("Decline", &"Compact", func(): main.decline_commitment(cid))
 		dec.custom_minimum_size = Vector2(48, 24)
 		var state := _label("", &"Micro")
 		row.add_child(acc)
@@ -517,7 +525,7 @@ func _build_ledger() -> void:
 		row.add_child(state)
 		guest_box.add_child(row)
 		guest_rows.append({"id": cid, "offer": offer, "accept": acc, "decline": dec, "state": state, "row": row})
-	guest_limit = _label("最多答应 2 件", &"Micro")
+	guest_limit = _label("Up to 2 promises", &"Micro")
 	guest_box.add_child(guest_limit)
 
 	# 口头街坊（小陈）：不占「最多答应 2 件」的名额，只留一句提醒。
@@ -533,7 +541,7 @@ func _build_ledger() -> void:
 	var commit_head_row := HBoxContainer.new()
 	commit_head_row.add_theme_constant_override("separation", 6)
 	commit_head_row.add_child(_ui_icon("ui.goal", 16))
-	commit_head_row.add_child(_label("今日承诺（选一个）", &"Sub"))
+	commit_head_row.add_child(_label("Daily vow (pick one)", &"Sub"))
 	commit_box.add_child(commit_head_row)
 	commit_buttons = []
 	var crow := HBoxContainer.new()
@@ -590,14 +598,14 @@ func _build_ledger() -> void:
 		field_rows.append({"accent": accent, "label": nm, "value": val, "minus": minus, "plus": plus, "icon": icon, "cost": cost, "row": row})
 		fi += 1
 	prep_box.add_child(_group_rule())
-	for ing in [["egg", "蛋"], ["meat", "肉"]]:
+	for ing in [["egg", "Egg"], ["meat", "Bacon"]]:
 		var row := HBoxContainer.new()
 		row.add_theme_constant_override("separation", 6)
 		var accent := ColorRect.new()
 		accent.custom_minimum_size = Vector2(2, 28)
 		accent.color = Color.TRANSPARENT
 		row.add_child(accent)
-		var nm := _label(String(ing[1]) + "备货", &"Micro")
+		var nm := _label(String(ing[1]) + " Stock", &"Micro")
 		nm.custom_minimum_size.x = 86
 		row.add_child(nm)
 		var cost := _label("", &"Micro")
@@ -642,11 +650,11 @@ func _build_ledger() -> void:
 	rent_bar.show_percentage = false
 	prep_footer.add_child(rent_bar)
 
-	open_button = _button("开门（空格）", &"Primary", func(): main._open_shop())
+	open_button = _button("Open (Space)", &"Primary", func(): main._open_shop())
 	open_button.custom_minimum_size.y = 48
 	prep_footer.add_child(open_button)
 
-	footer_hint = _label("↑↓ 选行 · ←→ 调整 · 空格 开门", &"Micro")
+	footer_hint = _label("↑↓ Row · ←→ Adjust · Space Open", &"Micro")
 	footer_hint.visible = false
 
 	_build_service()
@@ -687,9 +695,9 @@ func _build_service() -> void:
 		tv.add_theme_constant_override("separation", 0)
 		var icon := _icon_rect(id, 24)
 		icon.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
-		var tc := _label("0 份", &"Item")
+		var tc := _label("0", &"Item")
 		tc.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		var tn := _label(String(it.get("name", "")), &"Micro")
+		var tn := _label(main._item_short(id), &"Micro")
 		tn.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		tv.add_child(icon)
 		tv.add_child(tc)
@@ -711,7 +719,7 @@ func _build_service() -> void:
 	service_box.add_child(steamer_row)
 	var pack_row := HBoxContainer.new()
 	pack_row.add_theme_constant_override("separation", 4)
-	pack_row.add_child(_label("打包", &"Micro"))
+	pack_row.add_child(_label("To-go", &"Micro"))
 	pack_entries = []
 	for it in main.items:
 		var id := String(it.get("id", ""))
@@ -794,8 +802,8 @@ func _steam_hint_text() -> String:
 	var parts: Array = []
 	for id in main._orderable_items():
 		var itd: Dictionary = main._item(String(id))
-		parts.append("%s %s %ds" % [String(itd.get("serve_key", "")), String(itd.get("name", "")), int(round(main._steam_time(String(id))))])
-	return " · ".join(parts) + " · 空格 蒸急需的（自动打包出餐）"
+		parts.append("%s %s %ds" % [String(itd.get("serve_key", "")), main._item_short(String(id)), int(round(main._steam_time(String(id))))])
+	return " · ".join(parts) + " · Space: cook what is needed (auto to-go)"
 
 func _build_toast() -> void:
 	toast_panel = PanelContainer.new()
@@ -852,7 +860,7 @@ func _build_settle() -> void:
 	stamp.add_theme_stylebox_override("panel", stamp_style)
 	stamp.custom_minimum_size = Vector2(72, 44)
 	stamp.rotation = deg_to_rad(-4.0)
-	var stamp_label := _label("对账", &"Pixel")
+	var stamp_label := _label("Close", &"Pixel")
 	stamp_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	stamp_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	stamp_label.add_theme_color_override("font_color", Palette.SEAL_DEEP)
@@ -1079,9 +1087,9 @@ func _build_level_select() -> void:
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 10)
 	foot.add_child(_spacer())
-	level_back_btn = _button("返回", &"Secondary", func(): main.back_to_title())
+	level_back_btn = _button("Back", &"Secondary", func(): main.back_to_title())
 	level_back_btn.custom_minimum_size = Vector2(120, 44)
-	level_start_btn = _button("开张营业", &"Primary", func(): main.start_selected_level())
+	level_start_btn = _button("Open Cart", &"Primary", func(): main.start_selected_level())
 	level_start_btn.custom_minimum_size = Vector2(200, 48)
 	foot.add_child(level_back_btn)
 	foot.add_child(level_start_btn)
@@ -1149,7 +1157,7 @@ func _build_level_end() -> void:
 	stamp_row.add_theme_constant_override("separation", 14)
 	body.add_child(stamp_row)
 	level_end_stamp_panels = []
-	for name in ["过关", "账顺", "街坊夸"]:
+	for name in ["Pass", "Books", "Street"]:
 		var col := VBoxContainer.new()
 		col.add_theme_constant_override("separation", 2)
 		var pnl := PanelContainer.new()
@@ -1189,9 +1197,9 @@ func _build_level_end() -> void:
 	foot.add_theme_constant_override("separation", 10)
 	foot.add_child(_spacer())
 	level_end_foot = foot
-	le_btn_select = _button("选关", &"Secondary", func(): main.open_level_select())
-	le_btn_retry = _button("重打本关", &"Secondary", func(): main.retry_level())
-	le_btn_next = _button("进入下一关", &"Primary", func(): main.enter_next_level())
+	le_btn_select = _button("Levels", &"Secondary", func(): main.open_level_select())
+	le_btn_retry = _button("Retry Level", &"Secondary", func(): main.retry_level())
+	le_btn_next = _button("Next Level", &"Primary", func(): main.enter_next_level())
 	for b in [le_btn_select, le_btn_retry, le_btn_next]:
 		b.custom_minimum_size.y = 46
 	foot.add_child(le_btn_select)
@@ -1316,8 +1324,8 @@ func _stamp_dots(n: int) -> String:
 
 
 func _refresh_level_select() -> void:
-	level_select_title.text = "老街账本 · 第一章 · %s" % String(main.chapter_title)
-	level_select_sub.text = "已获印章 %d / %d · 已通 %d / %d 关" % [
+	level_select_title.text = "Main Street Ledger · %s" % String(main.chapter_title)
+	level_select_sub.text = "Stamps %d / %d · Cleared %d / %d levels" % [
 		int(main._total_stamps()), int(main.level_order.size()) * 3,
 		int(main._cleared_count()), int(main.level_order.size())]
 	var items: Array = main.level_menu_items()
@@ -1332,17 +1340,17 @@ func _refresh_level_select() -> void:
 		var real := bool(it["real"])
 		row["id"].text = String(it["id"])
 		row["name"].text = String(it["title"])
-		row["tag"].text = String(it["tag"]) if real else "敬请期待"
+		row["tag"].text = String(it["tag"]) if real else "Coming Soon"
 		row["dots"].text = _stamp_dots(int(it["stamps"])) if real else "— — —"
 		var st := ""
 		if not real or bool(it["locked"]):
-			st = "锁"
+			st = "Locked"
 		elif bool(it["is_current"]):
-			st = "当前"
+			st = "Current"
 		elif bool(it["cleared"]):
-			st = "已通"
+			st = "Cleared"
 		else:
-			st = "开张"
+			st = "Open"
 		row["status"].text = st
 		var style: StyleBox = card_style
 		if i == selected and not bool(it["locked"]):
@@ -1372,7 +1380,7 @@ func _refresh_level_select() -> void:
 	level_preview_label.text = main.level_preview(selected)
 	var ok := selected >= 0 and selected < items.size() and bool(items[selected]["real"]) and not bool(items[selected]["locked"])
 	level_start_btn.disabled = not ok
-	level_start_btn.text = "开张营业" if not ok or not bool(items[selected]["cleared"]) else "重玩这一关"
+	level_start_btn.text = "Open Cart" if not ok or not bool(items[selected]["cleared"]) else "Replay Level"
 
 
 func _refresh_level_end() -> void:
@@ -1381,8 +1389,8 @@ func _refresh_level_end() -> void:
 		return
 	var cleared := bool(r.get("cleared", false))
 	var stamps := int(r.get("stamps", 0))
-	level_end_title.text = "%s %s · 本关结算" % [r.get("level_id", ""), r.get("title", "")]
-	level_end_sub.text = ("过关 · %d / 3 印" % stamps) if cleared else "未过关 · 0 印"
+	level_end_title.text = "%s %s · Level Results" % [r.get("level_id", ""), r.get("title", "")]
+	level_end_sub.text = ("Passed · %d / 3 stamps" % stamps) if cleared else "Failed · 0/3 stamps"
 	level_end_sub.add_theme_color_override("font_color", Palette.GOOD if cleared else Palette.BAD)
 	var goals: Array = r.get("goals", [])
 	for i in range(level_end_goal_labels.size()):
@@ -1390,7 +1398,7 @@ func _refresh_level_end() -> void:
 		if i < goals.size():
 			var g: Dictionary = goals[i]
 			l.visible = true
-			l.text = "%s %s ｜ %s" % ["✓" if bool(g.get("done", false)) else "×",
+			l.text = "%s %s | %s" % ["✓" if bool(g.get("done", false)) else "×",
 				String(g.get("label", "")), String(g.get("progress", ""))]
 			l.add_theme_color_override("font_color", Palette.GOOD if bool(g.get("done", false)) else Palette.BAD)
 		else:
@@ -1402,7 +1410,7 @@ func _refresh_level_end() -> void:
 		var ok := bool(fl.get(keys[i], false))
 		e["panel"].add_theme_stylebox_override("panel", level_stamp_on if ok else level_stamp_off)
 		e["label"].add_theme_color_override("font_color", Palette.SEAL_DEEP if ok else Palette.INK_FAINT)
-		e["state"].text = "已盖" if ok else "未盖"
+		e["state"].text = "Stamped" if ok else "Not stamped"
 		e["state"].add_theme_color_override("font_color", Palette.SEAL_TEXT if ok else Palette.INK_FAINT)
 	var next_id := String(r.get("next_level", ""))
 	var next_start := int(r.get("next_start_cash", 0))
@@ -1412,34 +1420,34 @@ func _refresh_level_end() -> void:
 		var end_cash := int(r.get("end_cash", 0))
 		if next_id != "":
 			var carry_in := next_start - int(main.level_by_id[next_id].get("start_money_base", next_start))
-			level_end_carry.text = "余钱 %s → 下关结转 %d%% %s · 下关开局 %s ｜ 继承口碑 %.1f · 熟客 %d 位" % [
+			level_end_carry.text = "Cash %s → %d%% carries over %s · next start %s | rep %.1f · %d regulars" % [
 				main._yuan(end_cash), ratio, main._yuan(maxi(0, carry_in)), main._yuan(next_start),
 				float(r.get("rep", 0.0)), int(r.get("familiar_count", 0))]
 		elif bool(r.get("chapter_final", false)):
-			level_end_carry.text = "余钱 %s ｜ 继承口碑 %.1f · 第一章「老街这一月」完结。" % [
+			level_end_carry.text = "Cash %s | rep %.1f · Chapter 1 'A Month on Main Street' complete." % [
 				main._yuan(end_cash), float(r.get("rep", 0.0))]
 		else:
-			level_end_carry.text = "余钱 %s ｜ 继承口碑 %.1f · 后续关卡 M2 开放。" % [
+			level_end_carry.text = "Cash %s | rep %.1f · more levels coming in M2." % [
 				main._yuan(end_cash), float(r.get("rep", 0.0))]
 	else:
 		level_end_fail.visible = true
 		var reasons: Array = r.get("fail_reasons", [])
-		level_end_fail.text = "未达成：" + ("；".join(reasons) if not reasons.is_empty() else "主目标")
-		level_end_carry.text = "关前快照：%s / 口碑 %.1f。重打本关从这里重来，已通关记录与印章保留。" % [
+		level_end_fail.text = "Missed: " + ("; ".join(reasons) if not reasons.is_empty() else "main goals")
+		level_end_carry.text = "Pre-level snapshot: %s / rep %.1f. Retrying restarts from here; cleared records and stamps are kept." % [
 			main._yuan(int(r.get("start_cash", 0))), float(r.get("start_rep", 0.0))]
 	# 1-6 章节终局：无论通关还是失败，都回读 5 结局之一 + 3 条因果。
 	var ce = r.get("chapter_ending", {})
 	var show_ce: bool = ce is Dictionary and not (ce as Dictionary).is_empty()
 	level_end_ending.visible = show_ce
 	if show_ce:
-		var lines: Array = ["章节结局 · %s（%s）" % [ce.get("title", ""), ce.get("identity", "")]]
+		var lines: Array = ["Chapter ending · %s (%s)" % [ce.get("title", ""), ce.get("identity", "")]]
 		lines.append(String(ce.get("para", "")))
 		for line in ce.get("readback", []):
 			lines.append(String(line))
 		level_end_ending.text = "\n".join(lines)
 		level_end_ending.add_theme_color_override("font_color", Palette.SEAL_TEXT)
 	le_btn_next.visible = cleared and next_id != ""
-	le_btn_next.text = "进入下一关"
+	le_btn_next.text = "Next Level"
 	le_btn_retry.visible = true
 	le_btn_select.visible = true
 
@@ -1454,7 +1462,7 @@ func _build_portrait() -> void:
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	bg.color = Color(0.04, 0.07, 0.11, 0.92)
 	portrait.add_child(bg)
-	var l := _label("请横屏", &"Title")
+	var l := _label("Rotate to Landscape", &"Title")
 	l.set_anchors_preset(Control.PRESET_CENTER)
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1695,23 +1703,23 @@ func refresh() -> void:
 		_refresh_choice()
 
 func _refresh_hud() -> void:
-	hud_money.text = "手头 %s" % main._yuan(main.money)
+	hud_money.text = "Cash %s" % main._yuan(main.money)
 	if main.is_level_mode():
-		hud_day.text = "%s %s · 第 %d/%d 天 · %s" % [
+		hud_day.text = "%s %s · Day %d/%d · %s" % [
 			main.level_id, main.level_title(), int(main.day), int(main.days_total()),
-			main.morning_event.get("name", "晴")]
+			main.morning_event.get("name", "Clear")]
 	else:
-		hud_day.text = "第 %d 天 · %s" % [main.day, main.morning_event.get("name", "晴")]
+		hud_day.text = "Day %d · %s" % [main.day, main.morning_event.get("name", "Clear")]
 
 func _refresh_header() -> void:
 	header_name.text = String(main.shop_name)
 	if main.is_level_mode():
-		header_day.text = "第 %d/%d 天" % [int(main.day), int(main.days_total())]
+		header_day.text = "Day %d/%d" % [int(main.day), int(main.days_total())]
 		header_goal.visible = true
-		header_goal.text = "本关目标：%s" % main.level_goal_text()
+		header_goal.text = "Goal: %s" % main.level_goal_text()
 		header_goal.add_theme_color_override("font_color", Palette.SEAL_TEXT)
 	else:
-		header_day.text = "第 %d 天" % main.day
+		header_day.text = "Day %d" % main.day
 		header_goal.visible = false
 	var ev: Dictionary = main.morning_event
 	var eid := String(ev.get("id", "clear"))
@@ -1721,7 +1729,7 @@ func _refresh_header() -> void:
 	var wname: String = {"rain": "weather.rain", "cold": "weather.cold", "exam": "weather.hot"}.get(eid, "weather.sun")
 	event_weather.texture = ui_tex.get(wname, null)
 	event_name.text = String(ev.get("name", ""))
-	event_note.text = "%s · 进价 ×%.1f" % [ev.get("note", ""), float(main.cost_mul)]
+	event_note.text = "%s · costs ×%.1f" % [ev.get("note", ""), float(main.cost_mul)]
 	var risky := float(ev.get("cust", 1.0)) < 1.0 or float(ev.get("cost", 1.0)) > 1.0
 	event_accent.color = Palette.BAD if risky else Color.TRANSPARENT
 
@@ -1734,9 +1742,9 @@ func _refresh_prep() -> void:
 	var carried := int(main.inherited_egg) + int(main.inherited_meat)
 	carry_stock_label.visible = int(main.day) == 1 and carried > 0
 	if carry_stock_label.visible:
-		carry_stock_label.text = "继承备货 蛋%d 肉%d（打包成品已清零）" % [int(main.inherited_egg), int(main.inherited_meat)]
+		carry_stock_label.text = "Carried stock: egg %d bacon %d (to-go cleared)" % [int(main.inherited_egg), int(main.inherited_meat)]
 	forecast_label.visible = String(main.forecast_text) != ""
-	forecast_label.text = "预报：%s" % main.forecast_text
+	forecast_label.text = "Forecast: %s" % main.forecast_text
 	var show_guests: bool = int(main.day) == 2 and not main.guest_commitment_defs.is_empty()
 	if show_guests:
 		show_guests = false
@@ -1761,7 +1769,7 @@ func _refresh_prep() -> void:
 			entry["accept"].disabled = not can_more
 			entry["state"].visible = decided
 			if decided:
-				entry["state"].text = {"accepted": "已答应", "done": "已兑现", "broken": "已违约", "declined": "已婉拒"}.get(st, "")
+				entry["state"].text = {"accepted": "Promised", "done": "Kept", "broken": "Broken", "declined": "Declined"}.get(st, "")
 			var col: Color = Palette.GOOD if (st == "accepted" or st == "done") else (Palette.BAD if st == "broken" else Palette.INK_FAINT)
 			entry["state"].add_theme_color_override("font_color", col)
 		guest_limit.visible = not can_more
@@ -1776,7 +1784,7 @@ func _refresh_prep() -> void:
 	var short: Array = main.reserve_shortfall()
 	if not short.is_empty():
 		var s0: Dictionary = short[0]
-		reserve_label.text = "%s（还差 %d 份%s）" % [rline, int(s0["need"]), String(s0["label"])]
+		reserve_label.text = "%s (need %d more %s)" % [rline, int(s0["need"]), String(s0["label"])]
 		reserve_label.add_theme_color_override("font_color", Palette.BAD)
 	else:
 		reserve_label.add_theme_color_override("font_color", Palette.INK_FAINT)
@@ -1803,60 +1811,60 @@ func _refresh_prep() -> void:
 			if row.has("row"):
 				row["row"].visible = main._orderable_items().has(id)
 			var item: Dictionary = main._item(id)
-			row["label"].text = (String(item.get("short", "")) + "价") if compact else String(item.get("name", ""))
-			row["cost"].text = "成本 %s" % main._yuan(main._item_cost(id))
+			row["label"].text = String(item.get("short", "")) if compact else String(item.get("name", ""))
+			row["cost"].text = "Cost %s" % main._yuan(main._item_cost(id))
 			row["value"].text = main._yuan(int(main.prices.get(id, 0)))
 		else:
 			var ing := String(f["ingredient"])
-			row["label"].text = ("蛋备" if ing == "egg" else "肉备") if compact else (("蛋" if ing == "egg" else "肉") + "备货")
+			row["label"].text = ("Egg" if ing == "egg" else "Bacon") if compact else (("Egg" if ing == "egg" else "Bacon") + " stock")
 			var unit: int = main._unit_cost(ing)
 			var n: int = int(main.stock_egg) if ing == "egg" else int(main.stock_meat)
 			var free_n: int = int(main.inherited_egg) if ing == "egg" else int(main.inherited_meat)
 			row["cost"].text = "×%s" % main._yuan(unit)
 			if int(main.day) == 1 and free_n > 0:
-				row["value"].text = "%d 份 · %s（含继承 %d）" % [n, main._yuan(maxi(0, n - free_n) * unit), free_n]
+				row["value"].text = "%d · %s (+%d free)" % [n, main._yuan(maxi(0, n - free_n) * unit), free_n]
 			else:
-				row["value"].text = "%d 份 · %s" % [n, main._yuan(n * unit)]
+				row["value"].text = "%d · %s" % [n, main._yuan(n * unit)]
 		row["cost"].visible = not compact
 		if row["icon"] != null:
 			row["icon"].visible = not compact
 	var rent: int = maxi(0, main.rent_total() - int(main.rent_cut))
 	var gap: int = maxi(0, rent - int(main.money))
 	if main.rent_total() <= 0:
-		rent_label.text = "本关免房租"
+		rent_label.text = "No rent this level"
 		rent_gap.text = "—"
 	else:
-		rent_label.text = "房租 第 %d 天 %s" % [int(main.days_total()), main._yuan(rent)]
-		rent_gap.text = ("还差 %s" % main._yuan(gap)) if gap > 0 else "够了"
+		rent_label.text = "Rent due Day %d: %s" % [int(main.days_total()), main._yuan(rent)]
+		rent_gap.text = ("Short %s" % main._yuan(gap)) if gap > 0 else "Covered"
 	rent_gap.add_theme_color_override("font_color", Palette.BAD if gap > 0 else Palette.GOOD)
 	rent_bar.value = 100.0 * minf(1.0, float(main.money) / float(maxi(1, rent)))
 	footer_hint.visible = not compact
 	var prep_cost := int(main._prep_cost())
 	var daily_cost := int(main._daily_cost())
 	open_button.disabled = int(main.money) < prep_cost + daily_cost
-	open_button.text = ("开门 · %s（含出摊 %s）" % [main._yuan(prep_cost + daily_cost), main._yuan(daily_cost)]) if not compact else ("开门 · %s" % main._yuan(prep_cost + daily_cost))
+	open_button.text = ("Open · %s (incl. %s stall fee)" % [main._yuan(prep_cost + daily_cost), main._yuan(daily_cost)]) if not compact else ("Open · %s" % main._yuan(prep_cost + daily_cost))
 
 func _refresh_service() -> void:
 	_refresh_header()
 	if compact:
-		svc_income.text = "收入 +%s\n成本 −%s" % [main._yuan(main.income), main._yuan(main.cost)]
+		svc_income.text = "Income +%s\nCosts −%s" % [main._yuan(main.income), main._yuan(main.cost)]
 		svc_cost.visible = false
 	else:
-		svc_income.text = "收入 +%s" % main._yuan(main.income)
-		svc_cost.text = "成本 −%s" % main._yuan(main.cost)
+		svc_income.text = "Income +%s" % main._yuan(main.income)
+		svc_cost.text = "Costs −%s" % main._yuan(main.cost)
 		svc_cost.visible = true
-	svc_gross.text = "毛利 %s" % main._signed(int(main.income) - int(main.cost))
+	svc_gross.text = "Gross %s" % main._signed(int(main.income) - int(main.cost))
 	svc_gross.add_theme_color_override("font_color", Palette.GOOD if int(main.income) - int(main.cost) >= 0 else Palette.BAD)
 	for entry in stock_tiles:
 		var id := String(entry["id"])
 		var n: int = main._can_make(id)
 		entry["tile"].visible = main._orderable_items().has(id)
-		entry["count"].text = "%d 份" % n
+		entry["count"].text = "%d" % n
 		entry["count"].add_theme_color_override("font_color", Palette.BAD if n <= 0 else Palette.INK)
 		entry["tile"].add_theme_stylebox_override("panel", tile_style_low if n <= 1 else tile_style)
-	stock_can.text = "可卖 蛋 %d · 肉 %d" % [int(main.sellable_egg()), int(main.sellable_meat())]
+	stock_can.text = "Sellable: Egg %d · Bacon %d" % [int(main.sellable_egg()), int(main.sellable_meat())]
 	svc_reserve.visible = int(main.reserved_egg) > 0 or int(main.reserved_meat) > 0
-	svc_reserve.text = "预留 蛋 %d · 肉 %d" % [int(main.reserved_egg), int(main.reserved_meat)]
+	svc_reserve.text = "Held: Egg %d · Bacon %d" % [int(main.reserved_egg), int(main.reserved_meat)]
 	svc_steamer.text = main._steamer_status_text(compact)
 	var pack_total := 0
 	for entry in pack_entries:
@@ -1873,9 +1881,9 @@ func _refresh_service() -> void:
 	if leaves > 0:
 		var rs: Dictionary = main.stockout_reasons
 		if compact:
-			svc_stockout.text = "断货 %d · 没料%d 满格%d 蒸错%d 来不及%d" % [leaves, int(rs.get("no_stock", 0)), int(rs.get("steamer_full", 0)), int(rs.get("wrong_ready", 0)), int(rs.get("late", 0))]
+			svc_stockout.text = "Walkouts %d · stock%d full%d wrong%d late%d" % [leaves, int(rs.get("no_stock", 0)), int(rs.get("steamer_full", 0)), int(rs.get("wrong_ready", 0)), int(rs.get("late", 0))]
 		else:
-			svc_stockout.text = "断货 %d 次 · 没料 %d · 满格 %d · 蒸错 %d · 来不及 %d" % [leaves, int(rs.get("no_stock", 0)), int(rs.get("steamer_full", 0)), int(rs.get("wrong_ready", 0)), int(rs.get("late", 0))]
+			svc_stockout.text = "Walkouts %d · no stock %d · full %d · wrong %d · late %d" % [leaves, int(rs.get("no_stock", 0)), int(rs.get("steamer_full", 0)), int(rs.get("wrong_ready", 0)), int(rs.get("late", 0))]
 	var lines: Array = main.day_lines
 	var start := maxi(0, lines.size() - log_rows.size())
 	# M-E：紧凑模式多了蒸笼行，只留最近 1 条流水（有断货时让位给断货行）。
@@ -1885,7 +1893,7 @@ func _refresh_service() -> void:
 		var idx := start + i
 		if idx < lines.size():
 			var L: Dictionary = lines[idx]
-			var parts := String(L["text"]).split("：", true, 1)
+			var parts := String(L["text"]).split(": ", true, 1)
 			row["who"].text = parts[0]
 			row["what"].text = parts[1] if parts.size() > 1 else ""
 			var amt := int(L["amt"])
@@ -1897,30 +1905,30 @@ func _refresh_service() -> void:
 			row["row"].visible = i >= log_rows.size() - keep_log
 		else:
 			row["row"].visible = false
-	svc_today.text = ("%d/%d" % [int(main.sold), int(main.target)]) if compact else ("今日 %d/%d" % [int(main.sold), int(main.target)])
-	svc_rep.text = ("%.1f" % float(main.rep)) if compact else ("口碑 %.1f" % float(main.rep))
+	svc_today.text = ("%d/%d" % [int(main.sold), int(main.target)]) if compact else ("Today %d/%d" % [int(main.sold), int(main.target)])
+	svc_rep.text = ("%.1f" % float(main.rep)) if compact else ("Rep %.1f" % float(main.rep))
 	svc_bar.value = 100.0 * float(main.sold) / float(maxi(1, int(main.target)))
 	var rent: int = maxi(0, main.rent_total() - int(main.rent_cut))
 	var days := int(main.days_total())
 	var left := days - int(main.day)
 	if main.rent_total() <= 0:
-		svc_rent.text = "本关免房租"
+		svc_rent.text = "No rent this level"
 	elif compact:
-		svc_rent.text = ("房租 %s · 还有%d天" % [main._yuan(rent), left]) if left > 0 else ("今天交房租 %s" % main._yuan(rent))
+		svc_rent.text = ("Rent %s · %d day%s left" % [main._yuan(rent), left, "" if left == 1 else "s"]) if left > 0 else ("Rent due today %s" % main._yuan(rent))
 	else:
-		svc_rent.text = ("房租 第%d天 %s（还有%d天）" % [days, main._yuan(rent), left]) if left > 0 else ("今天交房租 %s" % main._yuan(rent))
+		svc_rent.text = ("Rent Day %d: %s (%d day%s left)" % [days, main._yuan(rent), left, "" if left == 1 else "s"]) if left > 0 else ("Rent due today %s" % main._yuan(rent))
 	var c: Dictionary = main._commitment()
 	if not c.is_empty() and main.is_commitments_enabled():
 		var p: Dictionary = main._commit_progress(c)
 		var metric := String(p["metric"])
 		var tail := ""
 		if metric == "gross":
-			tail = "毛利 %s / %s" % [main._signed(int(p["value"])), main._yuan(int(p["goal"]))]
+			tail = "Gross %s / %s" % [main._signed(int(p["value"])), main._yuan(int(p["goal"]))]
 		elif metric == "stockouts":
-			tail = "断货 %d 次" % int(p["value"])
+			tail = "Walkouts %d" % int(p["value"])
 		else:
-			tail = "%d / %d 份" % [int(p["value"]), int(p["goal"])]
-		svc_bonus.text = "今日承诺：%s · %s" % [c.get("name", ""), tail]
+			tail = "%d / %d items" % [int(p["value"]), int(p["goal"])]
+		svc_bonus.text = "Daily vow: %s · %s" % [c.get("name", ""), tail]
 		# M-E：紧凑模式把这一行让给蒸笼/断货行，进度仍由 0/10 与进度条表达。
 		svc_bonus.visible = not compact
 	else:
@@ -1928,14 +1936,14 @@ func _refresh_service() -> void:
 
 func leftover_text() -> String:
 	if int(main.leftover) <= 0:
-		return "0 份"
+		return "0 items"
 	if compact:
-		return "%d 份" % int(main.leftover)
-	return "原料 蛋%d/肉%d · 打包未售 %d 份 · 白花 %s" % [int(main.stock_egg), int(main.stock_meat), int(main.waste_units), main._yuan(main.leftover_cost)]
+		return "%d items" % int(main.leftover)
+	return "Egg %d / bacon %d · %d to-go unsold · wasted %s" % [int(main.stock_egg), int(main.stock_meat), int(main.waste_units), main._yuan(main.leftover_cost)]
 
 func _refresh_settle() -> void:
-	settle_title.text = "第 %d 天 · 「%s」收摊" % [int(main.day), main.shop_name]
-	settle_gross.text = "今日毛利 %s" % main._signed(int(main.income) - int(main.cost))
+	settle_title.text = "Day %d · Closing the books at %s" % [int(main.day), main.shop_name]
+	settle_gross.text = "Gross today %s" % main._signed(int(main.income) - int(main.cost))
 	settle_gross.add_theme_color_override("font_color", Palette.GOOD if int(main.income) - int(main.cost) >= 0 else Palette.BAD)
 	var c: Dictionary = main._commitment()
 	var commit_row := "—"
@@ -1946,45 +1954,45 @@ func _refresh_settle() -> void:
 		var reward: Dictionary = c.get("reward", {})
 		if commit_ok:
 			if reward.has("cash"):
-				commit_row = "%s · 达成 +%s" % [c.get("name", ""), main._yuan(main._commit_reward_amount("commit_volume_cash", int(reward["cash"])))]
+				commit_row = "%s · done +%s" % [c.get("name", ""), main._yuan(main._commit_reward_amount("commit_volume_cash", int(reward["cash"])))]
 			elif reward.has("rent_cut"):
-				commit_row = "%s · 达成 房租 −%s" % [c.get("name", ""), main._yuan(main._commit_reward_amount("commit_nostock_rent_cut", int(reward["rent_cut"])))]
+				commit_row = "%s · done, rent −%s" % [c.get("name", ""), main._yuan(main._commit_reward_amount("commit_nostock_rent_cut", int(reward["rent_cut"])))]
 			else:
-				commit_row = "%s · 达成" % c.get("name", "")
+				commit_row = "%s · done" % c.get("name", "")
 		else:
 			var short := ""
 			var metric := String(p["metric"])
 			if metric == "gross":
-				short = "（差 %s）" % main._yuan(maxi(0, int(p["goal"]) - int(p["value"])))
+				short = " (%s short)" % main._yuan(maxi(0, int(p["goal"]) - int(p["value"])))
 			elif metric == "sold":
-				short = "（差 %d 份）" % maxi(0, int(p["goal"]) - int(p["value"]))
-			commit_row = "%s · 未达成%s" % [c.get("name", ""), short]
+				short = " (%d items short)" % maxi(0, int(p["goal"]) - int(p["value"]))
+			commit_row = "%s · missed%s" % [c.get("name", ""), short]
 	var sold_parts: Array = []
 	for id in main.item_ids:
 		var nm := String(main._item(String(id)).get("short", id))
-		sold_parts.append("%s%d" % [nm, int(main.sold_by_item.get(id, 0))])
-	var sold_text := ("%d 份" % int(main.sold_total_today())) if compact else " · ".join(sold_parts)
+		sold_parts.append("%s %d" % [nm, int(main.sold_by_item.get(id, 0))])
+	var sold_text := ("%d items" % int(main.sold_total_today())) if compact else " · ".join(sold_parts)
 	var guest_parts: Array = []
 	for a in main.accepted:
 		if int(a.get("last_day", -1)) == int(main.day):
 			var gc: Dictionary = main._guest_commitment(String(a.get("id", "")))
-			guest_parts.append("%s %s" % [main._guest_name(gc), "兑现" if bool(a.get("last_ok", false)) else "违约"])
+			guest_parts.append("%s %s" % [main._guest_name(gc), "kept" if bool(a.get("last_ok", false)) else "Broken"])
 	var guest_row := "—" if guest_parts.is_empty() else " · ".join(guest_parts)
 	var rows: Array = [
-		["收入", "+" + main._yuan(main.income), Palette.GOOD],
-		["成本", "−" + main._yuan(main.cost), Palette.BAD],
-		["剩货", leftover_text(), Palette.BAD if int(main.leftover) > 0 else Palette.INK_SOFT],
-		["卖出", sold_text, Palette.INK_SOFT],
-		["今日承诺", commit_row, Palette.GOOD if commit_ok else Palette.INK_SOFT],
-		["街坊承诺", guest_row, Palette.INK_SOFT],
-		["手上", main._yuan(main.money), Palette.INK],
+		["Income", "+" + main._yuan(main.income), Palette.GOOD],
+		["Costs", "−" + main._yuan(main.cost), Palette.BAD],
+		["Leftover", leftover_text(), Palette.BAD if int(main.leftover) > 0 else Palette.INK_SOFT],
+		["Sold", sold_text, Palette.INK_SOFT],
+		["Daily Vow", commit_row, Palette.GOOD if commit_ok else Palette.INK_SOFT],
+		["Guest promises", guest_row, Palette.INK_SOFT],
+		["On hand", main._yuan(main.money), Palette.INK],
 	]
 	# 关卡关闭每日承诺时，整行不显示（避免「今日承诺 —」占位）。
 	if not main.is_commitments_enabled():
 		rows[4] = ["", "", Palette.INK_SOFT]
 	var ev_amt := int(main.morning_event.get("bonus", 0)) - int(main.morning_event.get("fee", 0))
 	if ev_amt != 0:
-		rows[6][1] = "%s（账外 %s）" % [main._yuan(main.money), main._signed(ev_amt)]
+		rows[6][1] = "%s (off-book %s)" % [main._yuan(main.money), main._signed(ev_amt)]
 	for i in range(settle_rows.size()):
 		var row: Dictionary = settle_rows[i]
 		var data: Array = rows[i] if i < rows.size() else ["", "", Palette.INK_SOFT]
@@ -1995,7 +2003,7 @@ func _refresh_settle() -> void:
 		row["value"].visible = data[0] != ""
 	var logs: Array = []
 	for l in main.story_log:
-		if String(l).begins_with("第%d天" % int(main.day)):
+		if String(l).begins_with("Day %d" % int(main.day)):
 			logs.append(l)
 	var start := maxi(0, logs.size() - settle_logs.size())
 	for i in range(settle_logs.size()):
@@ -2008,20 +2016,20 @@ func _refresh_settle() -> void:
 	var rent_now: int = maxi(0, main.rent_total() - int(main.rent_cut))
 	var rent_gap: int = maxi(0, rent_now - int(main.money))
 	if main.rent_total() <= 0:
-		settle_rent.text = "本关免房租"
+		settle_rent.text = "No rent this level"
 	else:
-		settle_rent.text = ("房租 %s：还差 %s" % [main._yuan(rent_now), main._yuan(rent_gap)]) if rent_gap > 0 else ("房租 %s：够了" % main._yuan(rent_now))
+		settle_rent.text = ("Rent %s: short %s" % [main._yuan(rent_now), main._yuan(rent_gap)]) if rent_gap > 0 else ("Rent %s: covered" % main._yuan(rent_now))
 	settle_rent.add_theme_color_override("font_color", Palette.SEAL_TEXT if rent_gap > 0 else Palette.GOOD)
 	settle_forecast.visible = String(main.forecast_text) != ""
-	settle_forecast.text = "明日预报：%s" % main.forecast_text
-	var next_label := "下一天" if int(main.day) < int(main.days_total()) else ("本关结算" if main.is_level_mode() else "交房租")
-	settle_hint.text = "回车 → " + next_label
+	settle_forecast.text = "Tomorrow's forecast: %s" % main.forecast_text
+	var next_label := "Next Day" if int(main.day) < int(main.days_total()) else ("Level Results" if main.is_level_mode() else "Pay Rent")
+	settle_hint.text = "Enter → " + next_label
 	settle_button.text = next_label
 	stamp.visible = true
 
 func _refresh_choice() -> void:
 	var kind := String(main.choice.get("kind", ""))
-	choice_chip.text = {"reserve": "承诺预留", "event": String(main.morning_event.get("name", "事件"))}.get(kind, "街坊")
+	choice_chip.text = {"reserve": "Promise hold", "event": String(main.morning_event.get("name", "Event"))}.get(kind, "Neighbor")
 	choice_body.text = String(main.choice.get("text", ""))
 	var opts: Array = main.choice.get("options", [])
 	for i in range(choice_buttons.size()):

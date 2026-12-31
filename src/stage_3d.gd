@@ -32,6 +32,10 @@ const CUSTOMER_SLOTS: Array[Vector3] = [
 ]
 const CUSTOMER_BASE_YAW := -0.18
 
+## 招牌 / 小黑板的像素字基准像素尺寸（英文店名更长，按实测宽度自动缩小，见 _fit_label）
+const SIGN_PIXEL_SIZE := 0.0042
+const PACK_PIXEL_SIZE := 0.0032
+
 const NAMED_KINDS := ["wang", "li", "zhou", "student", "chen"]
 
 ## 天气 → 天色 / 太阳 / 环境（色调延续原 2D：清晨冷蓝顶 + 暖地平线）
@@ -109,7 +113,7 @@ func setup() -> bool:
 	var street_scene := load(STREET_PATH) as PackedScene
 	var chars_scene := load(CHARS_PATH) as PackedScene
 	if street_scene == null or chars_scene == null:
-		push_warning("[stage3d] 缺少 3D 资源：%s / %s" % [STREET_PATH, CHARS_PATH])
+		push_warning("[stage3d] missing 3D assets: %s / %s" % [STREET_PATH, CHARS_PATH])
 		return false
 
 	world_root = Node3D.new()
@@ -321,13 +325,13 @@ func _build_labels() -> void:
 	sign_label.name = "SignLabel"
 	sign_label.font = f
 	sign_label.font_size = 48
-	sign_label.pixel_size = 0.0042
+	sign_label.pixel_size = SIGN_PIXEL_SIZE
 	sign_label.modulate = Color("#fff3dc")
 	sign_label.outline_size = 0
 	sign_label.no_depth_test = true
 	sign_label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	sign_label.shaded = false
-	sign_label.text = "早点"
+	sign_label.text = "Early Bird"
 	sign_label.position = CART_POS + Vector3(-0.68, 1.70, 0.545)
 	world_root.add_child(sign_label)
 
@@ -336,15 +340,23 @@ func _build_labels() -> void:
 	pack_label.name = "PackLabel"
 	pack_label.font = f
 	pack_label.font_size = 24
-	pack_label.pixel_size = 0.0032
+	pack_label.pixel_size = PACK_PIXEL_SIZE
 	pack_label.modulate = Color("#c9c2ae")
 	pack_label.outline_size = 0
 	pack_label.no_depth_test = true
 	pack_label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	pack_label.shaded = false
-	pack_label.text = "打包 0"
+	pack_label.text = "To-go 0"
 	pack_label.position = CART_POS + Vector3(-1.04, 1.44, 0.445)
 	world_root.add_child(pack_label)
+
+
+## 按像素字体实测宽度，把 Label3D 的 pixel_size 缩到文本不超过 max_w 米（保持基准像素尺寸上限）。
+func _fit_label(label: Label3D, max_w: float, base_pixel: float) -> void:
+	var px_w := 0.0
+	if label.font != null:
+		px_w = label.font.get_string_size(label.text, HORIZONTAL_ALIGNMENT_LEFT, -1, label.font_size).x
+	label.pixel_size = base_pixel if px_w <= 0.0 else minf(base_pixel, max_w / px_w)
 
 
 func _pixel_font() -> Font:
@@ -366,7 +378,7 @@ func _load_characters(chars_scene: PackedScene) -> void:
 		if n != null:
 			char_templates[key] = n.duplicate()
 	if char_templates.is_empty():
-		push_warning("[stage3d] chars.glb 里没找到任何人物节点")
+		push_warning("[stage3d] no character nodes found in chars.glb")
 	inst.free()
 	char_nodes = [null, null, null]
 	char_keys = ["", "", ""]
@@ -427,15 +439,17 @@ func sync(state: Dictionary) -> void:
 			w.set_surface_override_material(0, win_on_mat if i < lit else win_off_mat)
 
 	# 招牌 / 打包角标
-	var shop := String(state.get("shop_name", "早点"))
+	var shop := String(state.get("shop_name", "Early Bird"))
 	if sign_label.text != shop:
 		sign_label.text = shop
+		_fit_label(sign_label, 0.82, SIGN_PIXEL_SIZE)
 	var pt := int(state.get("packed_total", 0))
 	if pt != _packed_shown:
 		_packed_shown = pt
 		for i in range(pack_nodes.size()):
 			(pack_nodes[i] as MeshInstance3D).visible = i < pt
-		pack_label.text = "打包 %d" % pt
+		pack_label.text = "To-go %d" % pt
+		_fit_label(pack_label, 0.26, PACK_PIXEL_SIZE)
 		var col := Color("#ffb066") if pt > 0 else Color("#b9b3a0")
 		pack_label.modulate = col
 

@@ -115,7 +115,7 @@ func _check_goals() -> void:
 	ok(LevelGoals.is_known("daily_commit_done_min"), "daily_commit_done_min 应已实现")
 	ok(not LevelGoals.is_known("not_a_type"), "未知类型不应通过 is_known")
 	var text: String = LevelGoals.format_progress({"type": "total_sold", "target": 24}, s)
-	eq(text, "卖出 26 / 24 份", "进度文本 total_sold")
+	eq(text, "Sold 26 / 24 items", "进度文本 total_sold")
 
 
 func _check_m2_goals() -> void:
@@ -155,9 +155,9 @@ func _check_m2_goals() -> void:
 	ok(LevelGoals.validate_goal({"type": "event_survived", "target": 1}).size() == 2,
 		"event_survived 缺 event_id / max_stockouts 应报错")
 	eq(LevelGoals.format_progress({"type": "nostock_streak", "target": 2}, s),
-		"连续零断货 2 / 2 天", "进度文本 nostock_streak")
+		"Zero-stockout streak 2 / 2 days", "进度文本 nostock_streak")
 	eq(LevelGoals.format_progress({"type": "total_gross", "target": 16500}, s),
-		"毛利 ¥165.00 / ¥165.00", "进度文本 total_gross")
+		"Gross $165.00 / $165.00", "进度文本 total_gross")
 
 
 func _check_stamps() -> void:
@@ -507,7 +507,7 @@ func _check_m2_mechanics(main_script: GDScript, balance: Dictionary, content: Di
 	ok(g.is_guest_enabled("chen"), "1-6 启用小陈")
 	g.day = 2
 	g._prepare_day()
-	ok(g.verbal_guest_line().find("小陈") >= 0, "备货页显示小陈的口头承诺")
+	ok(g.verbal_guest_line().find("Nurse Chen") >= 0, "备货页显示小陈的口头承诺")
 	ok(g.accept_commitment("wang_keep_egg"), "1-6 第 2 天可答应王阿姨")
 	ok(g.accept_commitment("zhou_wholesale"), "1-6 第 2 天可答应老周")
 	eq(g.accepted.size(), 2, "正式承诺已满 2 条")

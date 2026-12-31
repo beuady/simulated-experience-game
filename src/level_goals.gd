@@ -63,7 +63,7 @@ static func validate_level(level: Dictionary) -> Array:
 		if g is Dictionary:
 			errors.append_array(validate_goal(g, lid, "primary_goals"))
 		else:
-			errors.append("[level %s] primary_goals 含非对象项" % lid)
+			errors.append("[level %s] primary_goals contains a non-object entry" % lid)
 	var rules = level.get("stamp_rules", {})
 	if rules is Dictionary:
 		for key in ["stamp2", "stamp3"]:
@@ -71,7 +71,7 @@ static func validate_level(level: Dictionary) -> Array:
 				if rules[key] is Dictionary:
 					errors.append_array(validate_goal(rules[key], lid, "stamp_rules.%s" % key))
 				else:
-					errors.append("[level %s] stamp_rules.%s 不是对象" % [lid, key])
+					errors.append("[level %s] stamp_rules.%s is not an object" % [lid, key])
 	return errors
 
 
@@ -79,18 +79,18 @@ static func validate_goal(goal: Dictionary, level_id: String = "?", where: Strin
 	var errors: Array = []
 	var t := String(goal.get("type", ""))
 	if not is_known(t):
-		errors.append("[level %s] %s 使用了未知目标类型「%s」（支持：%s）" % [
+		errors.append("[level %s] %s uses unknown goal type '%s' (supported: %s)" % [
 			level_id, where, t, ",".join(known_types())])
 	if not goal.has("target"):
-		errors.append("[level %s] %s（%s）缺少 target" % [level_id, where, t])
+		errors.append("[level %s] %s (%s) missing target" % [level_id, where, t])
 	if t in ["guest_specific_fulfilled", "guest_zero_breach_and_met"] \
 			and String(goal.get("guest_id", "")) == "":
-		errors.append("[level %s] %s（%s）缺少 guest_id" % [level_id, where, t])
+		errors.append("[level %s] %s (%s) missing guest_id" % [level_id, where, t])
 	if t == "event_survived":
 		if String(goal.get("event_id", "")) == "":
-			errors.append("[level %s] %s（%s）缺少 event_id" % [level_id, where, t])
+			errors.append("[level %s] %s (%s) missing event_id" % [level_id, where, t])
 		if not goal.has("max_stockouts"):
-			errors.append("[level %s] %s（%s）缺少 max_stockouts" % [level_id, where, t])
+			errors.append("[level %s] %s (%s) missing max_stockouts" % [level_id, where, t])
 	return errors
 
 
@@ -157,7 +157,7 @@ static func evaluate(goal: Dictionary, s: Dictionary) -> Dictionary:
 			value = float(fulf2.size())
 			done = broken2.is_empty() and met.has(gid) and fulf2.size() >= int(target)
 		_:
-			push_error("[level_goals] 未知目标类型：%s" % t)
+			push_error("[level_goals] unknown goal type: %s" % t)
 			return {"type": t, "done": false, "value": 0.0, "target": target,
 				"label": String(goal.get("label", "")), "error": true}
 	return {"type": t, "done": done, "value": value, "target": target,
@@ -189,42 +189,42 @@ static func format_progress(goal: Dictionary, s: Dictionary) -> String:
 	var t := String(goal.get("type", ""))
 	match t:
 		"total_sold":
-			return "卖出 %d / %d 份" % [int(r["value"]), int(r["target"])]
+			return "Sold %d / %d items" % [int(r["value"]), int(r["target"])]
 		"min_rep":
-			return "口碑 %.1f / %.1f" % [float(r["value"]), float(r["target"])]
+			return "Rep %.1f / %.1f" % [float(r["value"]), float(r["target"])]
 		"min_end_cash":
-			return "余钱 %s / %s" % [_yuan(int(r["value"])), _yuan(int(r["target"]))]
+			return "Cash %s / %s" % [_yuan(int(r["value"])), _yuan(int(r["target"]))]
 		"nostock_days_min":
-			return "零断货 %d / %d 天" % [int(r["value"]), int(r["target"])]
+			return "Zero-stockout days %d / %d" % [int(r["value"]), int(r["target"])]
 		"rent_paid":
-			return "房租%s" % ("已交" if bool(r["done"]) else "未交")
+			return "Rent %s" % ("paid" if bool(r["done"]) else "unpaid")
 		"guest_specific_fulfilled":
-			return "街坊承诺%s" % ("已兑现" if bool(r["done"]) else "未兑现")
+			return "Guest promises %s" % ("Kept" if bool(r["done"]) else "Not kept")
 		"guest_zero_breach_and_min":
 			var broken: Array = s.get("guest_broken", [])
 			var fulf: Array = s.get("guest_fulfilled", [])
-			return "街坊 违约%d · 兑现 %d / %d" % [broken.size(), fulf.size(), int(r["target"])]
+			return "Guests breached %d · kept %d / %d" % [broken.size(), fulf.size(), int(r["target"])]
 		"daily_commit_done_min":
-			return "每日承诺 %d / %d 次" % [int(r["value"]), int(r["target"])]
+			return "Daily vows %d / %d" % [int(r["value"]), int(r["target"])]
 		"nostock_streak":
-			return "连续零断货 %d / %d 天" % [int(r["value"]), int(r["target"])]
+			return "Zero-stockout streak %d / %d days" % [int(r["value"]), int(r["target"])]
 		"total_gross":
-			return "毛利 %s / %s" % [_yuan(int(r["value"])), _yuan(int(r["target"]))]
+			return "Gross %s / %s" % [_yuan(int(r["value"])), _yuan(int(r["target"]))]
 		"guest_fulfilled_min":
-			return "街坊兑现 %d / %d 项" % [int(r["value"]), int(r["target"])]
+			return "Guest promises kept %d / %d" % [int(r["value"]), int(r["target"])]
 		"event_survived":
 			var eid := String(goal.get("event_id", ""))
 			var days: Dictionary = s.get("event_days", {}) if s.get("event_days", {}) is Dictionary else {}
 			if not days.has(eid):
-				return "早高峰 尚未到来"
-			return "高峰失客 %d / %d" % [int(r["value"]), int(goal.get("max_stockouts", 0))]
+				return "Morning Rush not yet"
+			return "Rush walkouts %d / %d" % [int(r["value"]), int(goal.get("max_stockouts", 0))]
 		"guest_zero_breach_and_met":
 			var broken: Array = s.get("guest_broken", [])
 			var fulf: Array = s.get("guest_fulfilled", [])
 			var met: Array = s.get("guests_met", [])
 			var gid := String(goal.get("guest_id", ""))
-			return "街坊 违约%d · 兑现 %d/%d · 小陈%s" % [
-				broken.size(), fulf.size(), int(r["target"]), "在" if met.has(gid) else "流失"]
+			return "Guests breached %d · kept %d/%d · Chen %s" % [
+				broken.size(), fulf.size(), int(r["target"]), "ok" if met.has(gid) else "lost"]
 		_:
 			return String(goal.get("label", ""))
 
@@ -253,4 +253,4 @@ static func carryover_cash(level: Dictionary, prev_cash: int, carry_cfg: Diction
 
 
 static func _yuan(fen: int) -> String:
-	return "¥%.2f" % (float(fen) / 100.0)
+	return "$%.2f" % (float(fen) / 100.0)

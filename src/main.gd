@@ -57,7 +57,7 @@ const C_CART := Color("#6a4a30")
 const C_CART2 := Color("#8a6540")
 const C_AWNING := Color("#c8402a")
 
-const NAMES := ["老陈", "阿芳", "小周", "老赵", "大叔", "小吴", "阿强", "老孙", "娟姐"]
+const NAMES := ["Frank", "Maya", "Danny", "Rosa", "Big Ed", "Sam", "Andre", "Mr. Lin", "Grace"]
 
 var balance: Dictionary = {}
 var font: SystemFont
@@ -72,7 +72,7 @@ var sfx_i := 0
 var muted := false
 
 var phase: int = Phase.TITLE
-var shop_name := "早点"
+var shop_name := "Early Bird"
 
 var day := 1
 var money := 4500
@@ -269,7 +269,7 @@ func _ready() -> void:
 		return
 	_load_content()
 	if not level_errors.is_empty():
-		push_error("[level] 关卡配置有错误，停止启动（见上方逐条错误）。")
+		push_error("[level] level config errors found, aborting startup (see above).")
 		get_tree().quit(1)
 		return
 	_init_save_and_campaign()
@@ -290,7 +290,7 @@ func _ready() -> void:
 	if shot_path != "":
 		_build_shot_cache(args)
 		if _shot_cache_load(shot_path, String(shot_cache.get("key", ""))):
-			print("[shot] reuse %s（state=%s）" % [shot_path, shot_state_key])
+			print("[shot] reuse %s (state=%s)" % [shot_path, shot_state_key])
 			get_tree().quit(0)
 			return
 	if shot_path != "":
@@ -363,11 +363,11 @@ func _resolve_asset_path(path: String) -> String:
 
 func _read_json_dict(path: String) -> Dictionary:
 	if not FileAccess.file_exists(path):
-		push_error("[balance] 读不到文件：%s" % path)
+		push_error("[balance] cannot read file: %s" % path)
 		return {}
 	var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if not (parsed is Dictionary):
-		push_error("[balance] 不是 JSON 对象：%s" % path)
+		push_error("[balance] not a JSON object: %s" % path)
 		return {}
 	return parsed
 
@@ -379,7 +379,7 @@ func _load_balance() -> bool:
 	if _resolve_asset_path(balance_path) != DEFAULT_BALANCE_PATH:
 		var path := _resolve_asset_path(balance_path)
 		if not FileAccess.file_exists(path):
-			push_error("[balance] --balance 文件不存在：%s" % path)
+			push_error("[balance] --balance file not found: %s" % path)
 			return false
 		var ov := _read_json_dict(path)
 		if ov.is_empty():
@@ -387,20 +387,20 @@ func _load_balance() -> bool:
 		var missing: Array = []
 		for k in ov:
 			if not base.has(k):
-				push_warning("[balance] 未知键 %s（默认表里没有，可能拼错）" % k)
+				push_warning("[balance] unknown key %s (not in defaults, typo?)" % k)
 			merged[k] = ov[k]
 		for k in base:
 			if not ov.has(k):
 				missing.append(k)
 		if not missing.is_empty():
-			push_warning("[balance] 覆盖表缺少 %d 键，沿用默认值：%s" % [missing.size(), ",".join(missing)])
+			push_warning("[balance] override file missing %d keys, using defaults: %s" % [missing.size(), ",".join(missing)])
 		balance = merged
 		var keys := merged.keys()
 		keys.sort()
-		print("[balance] %s · 覆盖 %d 键 · 生效 %d 键：%s" % [path, ov.size(), merged.size(), ",".join(keys)])
+		print("[balance] %s · %d overrides · %d active: %s" % [path, ov.size(), merged.size(), ",".join(keys)])
 	else:
 		balance = merged
-		print("[balance] %s · 生效 %d 键" % [DEFAULT_BALANCE_PATH, merged.size()])
+		print("[balance] %s · %d keys active" % [DEFAULT_BALANCE_PATH, merged.size()])
 	print("[launch] seed=%d speed=%.2f%s" % [run_seed, sim_speed, (" shot=%s" % shot_path) if shot_path != "" else ""])
 	return true
 
@@ -411,17 +411,17 @@ func _load_content() -> void:
 	var chosen := defaults
 	var path := _resolve_asset_path(content_path)
 	if not FileAccess.file_exists(path):
-		push_warning("[content] 找不到 %s，使用代码内默认内容" % path)
+		push_warning("[content] %s not found, using built-in default content" % path)
 	else:
 		var parsed = JSON.parse_string(FileAccess.get_file_as_string(path))
 		var sv := int(parsed.get("schema_version", 0)) if parsed is Dictionary else 0
 		if parsed is Dictionary and (sv == 1 or sv == CONTENT_SCHEMA_VERSION):
 			chosen = _merge_content(defaults, parsed)
-			print("[content] %s · schema %d · 品项 %d · 事件 %d · 每日承诺 %d · 关卡 %d" % [
+			print("[content] %s · schema %d · items %d · events %d · daily vows %d · levels %d" % [
 				path, sv, chosen["items"].size(), chosen["events"].size(),
 				chosen["daily_commitments"].size(), _chapter_level_count(chosen)])
 		else:
-			push_warning("[content] 解析失败或 schema_version 不支持，使用代码内默认内容")
+			push_warning("[content] parse failed or unsupported schema_version, using built-in default content")
 	_apply_content(chosen)
 
 func _merge_content(defaults: Dictionary, parsed: Dictionary) -> Dictionary:
@@ -447,7 +447,7 @@ func _valid_item(it) -> bool:
 		return false
 	for key in ["id", "name", "cost", "price_key", "price_min", "price_max", "price_step", "serve_key", "ui_order"]:
 		if not it.has(key):
-			push_warning("[content] 品项缺少字段 %s：%s" % [key, it.get("id", "?")])
+			push_warning("[content] item missing field %s: %s" % [key, it.get("id", "?")])
 			return false
 	return it["cost"] is Dictionary
 
@@ -458,7 +458,7 @@ func _apply_content(c: Dictionary) -> void:
 		if _valid_item(it):
 			list.append(it)
 	if list.is_empty():
-		push_warning("[content] 没有可用品项，回退内置 3 品项")
+		push_warning("[content] no usable items, falling back to 3 built-in items")
 		list = _default_content()["items"]
 	list.sort_custom(func(a, b): return int(a.get("ui_order", 0)) < int(b.get("ui_order", 0)))
 	items = list
@@ -467,7 +467,7 @@ func _apply_content(c: Dictionary) -> void:
 	for it in items:
 		var id := String(it["id"])
 		if item_by_id.has(id):
-			push_warning("[content] 品项 id 重复：%s" % id)
+			push_warning("[content] duplicate item id: %s" % id)
 			continue
 		item_by_id[id] = it
 		item_ids.append(id)
@@ -508,18 +508,18 @@ func _apply_chapters(chapters: Array) -> void:
 		return
 	var ch = chapters[0]
 	if not (ch is Dictionary):
-		level_errors.append("[level] chapters[0] 不是对象")
+		level_errors.append("[level] chapters[0] is not an object")
 		return
 	chapter_id = String(ch.get("id", ""))
 	chapter_title = String(ch.get("title", ""))
 	chapter_planned_levels = maxi(1, int(ch.get("planned_levels", 6)))
 	for lv in ch.get("levels", []):
 		if not (lv is Dictionary):
-			level_errors.append("[level] %s.levels 含非对象项" % chapter_id)
+			level_errors.append("[level] %s.levels contains a non-object entry" % chapter_id)
 			continue
 		var lid := String(lv.get("id", ""))
 		if lid == "" or level_by_id.has(lid):
-			level_errors.append("[level] 关卡 id 为空或重复：%s" % lid)
+			level_errors.append("[level] level id empty or duplicated: %s" % lid)
 			continue
 		for err in LevelGoals.validate_level(lv):
 			level_errors.append(err)
@@ -535,7 +535,7 @@ func _apply_chapters(chapters: Array) -> void:
 func _load_tex(path: String):
 	if ResourceLoader.exists(path):
 		return load(path)
-	push_warning("[tex] 缺少 %s" % path)
+	push_warning("[tex] missing %s" % path)
 	return null
 
 func _load_item_icons() -> void:
@@ -558,7 +558,7 @@ func _load_item_icons() -> void:
 		if ResourceLoader.exists(path):
 			item_icons[String(it["id"])] = load(path)
 		else:
-			push_warning("[content] 缺少图标：%s" % path)
+			push_warning("[content] missing icon: %s" % path)
 
 func _item(id: String) -> Dictionary:
 	return item_by_id.get(id, {})
@@ -622,14 +622,14 @@ func _default_content() -> Dictionary:
 	var bias := {"egg_bias": 1.0, "meat_bias": 1.0, "mixed_bias": 1.0, "double_egg_bias": 1.0, "double_meat_bias": 1.0}
 	var events: Array = []
 	for e in [
-		["rain", "雨", "人少 · 进价涨", 0.7, 1.2, 0, 0],
-		["rival", "隔壁新摊", "客人被抢走一些", 0.75, 1.0, 0, 0],
-		["friends", "熟客带朋友", "今天人多", 1.3, 1.0, 0, 0],
-		["exam", "考试周", "蛋肉肠更受欢迎", 1.0, 1.0, 0, 0],
-		["cold", "突然降温", "蛋肠好卖，肉肠少人点", 1.1, 1.0, 0, 0],
-		["supply", "原料断供", "进价涨", 1.0, 1.4, 0, 0],
-		["inspection", "城管检查", "罚了一笔", 1.0, 1.0, 500, 0],
-		["clear", "晴", "寻常的一天", 1.0, 1.0, 0, 0],
+		["rain", "Rain", "Fewer people · costs up", 0.7, 1.2, 0, 0],
+		["rival", "New Cart Next Door", "Some customers get poached", 0.75, 1.0, 0, 0],
+		["friends", "Regulars Bring Friends", "Busier today", 1.3, 1.0, 0, 0],
+		["exam", "Finals Week", "BEC bagels sell best", 1.0, 1.0, 0, 0],
+		["cold", "Cold Snap", "Egg bagels fly, bacon slows", 1.1, 1.0, 0, 0],
+		["supply", "Supply Shortage", "Costs up", 1.0, 1.4, 0, 0],
+		["inspection", "Health Inspection", "Fined a fee", 1.0, 1.0, 500, 0],
+		["clear", "Clear", "An ordinary day", 1.0, 1.0, 0, 0],
 	]:
 		var d: Dictionary = {"id": e[0], "name": e[1], "note": e[2], "cust": e[3], "cost": e[4], "fee": e[5], "bonus": e[6], "forecastable": true, "forecast_text": "", "choice": null}
 		d.merge(bias)
@@ -642,70 +642,70 @@ func _default_content() -> Dictionary:
 	return {
 		"schema_version": CONTENT_SCHEMA_VERSION,
 		"items": [
-			{"id": "egg", "name": "蛋肠", "short": "蛋肠", "icon": "egg_roll", "cost": {"egg": 1, "meat": 0}, "price_key": "egg_price", "price_default": 500, "price_min": 100, "price_max": 1000, "price_step": 50, "serve_key": "1", "available_from_day": 1, "menu_weight": 0.4, "ui_order": 0},
-			{"id": "meat", "name": "肉肠", "short": "肉肠", "icon": "meat_roll", "cost": {"egg": 0, "meat": 1}, "price_key": "meat_price", "price_default": 500, "price_min": 100, "price_max": 1400, "price_step": 50, "serve_key": "2", "available_from_day": 1, "menu_weight": 0.35, "ui_order": 1},
-			{"id": "mixed", "name": "蛋肉肠", "short": "蛋肉", "icon": "mixed_roll", "cost": {"egg": 1, "meat": 1}, "price_key": "mixed_price", "price_default": 600, "price_min": 300, "price_max": 1600, "price_step": 50, "serve_key": "3", "available_from_day": 1, "menu_weight": 0.25, "ui_order": 2},
+			{"id": "egg", "name": "Egg Bagel", "short": "Egg Bagel", "icon": "egg_roll", "cost": {"egg": 1, "meat": 0}, "price_key": "egg_price", "price_default": 500, "price_min": 100, "price_max": 1000, "price_step": 50, "serve_key": "1", "available_from_day": 1, "menu_weight": 0.4, "ui_order": 0},
+			{"id": "meat", "name": "Bacon Bagel", "short": "Bacon Bagel", "icon": "meat_roll", "cost": {"egg": 0, "meat": 1}, "price_key": "meat_price", "price_default": 500, "price_min": 100, "price_max": 1400, "price_step": 50, "serve_key": "2", "available_from_day": 1, "menu_weight": 0.35, "ui_order": 1},
+			{"id": "mixed", "name": "BEC Bagel", "short": "BEC", "icon": "mixed_roll", "cost": {"egg": 1, "meat": 1}, "price_key": "mixed_price", "price_default": 600, "price_min": 300, "price_max": 1600, "price_step": 50, "serve_key": "3", "available_from_day": 1, "menu_weight": 0.25, "ui_order": 2},
 		],
 		"events": events,
 		"event_pools": {"1": ["friends", "exam", "cold", "rival", "clear"], "2": ["rain"], "3": ["rival", "supply", "inspection", "friends", "cold", "exam"]},
 		"daily_commitments": [
-			{"id": "volume", "name": "走量", "desc": "卖出 {target} 份", "metric": "sold", "target_source": "day_target", "target_key": "", "target_value": 0, "reward": {"cash": 800}, "hint": "低价、多备，客人越多越好"},
-			{"id": "margin", "name": "毛利", "desc": "今日毛利 ≥ ¥{margin}", "metric": "gross", "target_source": "balance_key", "target_key": "commit_margin_target", "target_value": 2500, "reward": {"rep": 0.3}, "hint": "高价、少备，卖一份赚一份"},
-			{"id": "nostock", "name": "零断货", "desc": "全天零断货", "metric": "stockouts", "target_source": "literal", "target_key": "", "target_value": 0, "reward": {"rent_cut": 1200}, "hint": "多备，宁可剩也不能断"},
+			{"id": "volume", "name": "Volume", "desc": "Sell {target} items", "metric": "sold", "target_source": "day_target", "target_key": "", "target_value": 0, "reward": {"cash": 800}, "hint": "Low prices, stock up — more customers come"},
+			{"id": "margin", "name": "Margin", "desc": "Today's gross ≥ ${margin}", "metric": "gross", "target_source": "balance_key", "target_key": "commit_margin_target", "target_value": 2500, "reward": {"rep": 0.3}, "hint": "High prices, stock light — profit on every sale"},
+			{"id": "nostock", "name": "No Stockouts", "desc": "No stockouts all day", "metric": "stockouts", "target_source": "literal", "target_key": "", "target_value": 0, "reward": {"rent_cut": 1200}, "hint": "Stock heavy — leftovers beat a sellout"},
 		],
 		"guests": [
-			{"id": "wang", "name": "王阿姨", "appear": {"days": [1, 2, 3], "arrival_index": 2}, "order": {"egg": 1}, "commitment_id": "wang_keep_egg"},
-			{"id": "student", "name": "学生小妹", "appear": {"days": [1, 2], "arrival_index": 4}, "order": {"egg": 1}, "commitment_id": "student_exam_discount"},
-			{"id": "li", "name": "小李", "appear": {"days": [2], "arrival_index": 5}, "order": {"meat": 2}, "commitment_id": "li_credit"},
-			{"id": "zhou", "name": "工地老周", "appear": {"days": [2], "arrival_index": 6}, "order": {"mixed": 1}, "commitment_id": "zhou_wholesale"},
+			{"id": "wang", "name": "Mrs. Alvarez", "appear": {"days": [1, 2, 3], "arrival_index": 2}, "order": {"egg": 1}, "commitment_id": "wang_keep_egg"},
+			{"id": "student", "name": "Zoe", "appear": {"days": [1, 2], "arrival_index": 4}, "order": {"egg": 1}, "commitment_id": "student_exam_discount"},
+			{"id": "li", "name": "Leo", "appear": {"days": [2], "arrival_index": 5}, "order": {"meat": 2}, "commitment_id": "li_credit"},
+			{"id": "zhou", "name": "Big Mike", "appear": {"days": [2], "arrival_index": 6}, "order": {"mixed": 1}, "commitment_id": "zhou_wholesale"},
 		],
 		"guest_commitments": [
 			{
 				"id": "wang_keep_egg", "guest_id": "wang", "offer_day": 2,
-				"body": "王阿姨想每天给孙子带一份蛋肠。",
+				"body": "Hold a bagel for her grandson",
 				"options": [
-					{"id": "accept", "label": "答应，每天留 1 蛋", "reserve": {"egg": 1}, "duration": "daily"},
-					{"id": "decline", "label": "婉拒，照常卖"},
+					{"id": "accept", "label": "Yes — hold 1 egg bagel daily", "reserve": {"egg": 1}, "duration": "daily"},
+					{"id": "decline", "label": "Decline, sell as usual"},
 				],
 				"reward": {"rep": 0.1, "flag": "wang_promise_done", "extra_customers_day": 3, "extra_customers": 2},
 				"breach": {"rep": -0.3, "flag": "wang_broken"},
-				"settle_text_fulfill": "王阿姨的孙子吃上了你留的蛋肠。",
-				"settle_text_breach": "王阿姨今天没等到那份蛋肠。",
+				"settle_text_fulfill": "Mrs. Alvarez's grandson got the egg bagel you saved.",
+				"settle_text_breach": "Mrs. Alvarez waited for an egg bagel that never came.",
 			},
 			{
 				"id": "zhou_wholesale", "guest_id": "zhou", "offer_day": 2,
-				"body": "工地每天订 5 份蛋肉肠，批发少 ¥1。",
+				"body": "Crew: 5 BEC bagels a day, $1 off",
 				"options": [
-					{"id": "accept", "label": "答应，每天留 5 份", "reserve": {"egg": 5, "meat": 5}, "duration": "daily"},
-					{"id": "decline", "label": "不接"},
+					{"id": "accept", "label": "Yes — hold 5 daily", "reserve": {"egg": 5, "meat": 5}, "duration": "daily"},
+					{"id": "decline", "label": "Pass"},
 				],
 				"reward": {"rep": 0.1, "flag": "zhou_promise_done", "extra_customers_day": 3, "extra_customers": 2},
 				"breach": {"rep": -0.2, "flag": "zhou_broken"},
-				"settle_text_fulfill": "老周拿走了 5 份蛋肉肠。",
-				"settle_text_breach": "老周只拿到 {n}/5 份，脸色不太好。",
+				"settle_text_fulfill": "Big Mike took all 5 BEC bagels.",
+				"settle_text_breach": "Big Mike only got {n}/5 — he was not happy.",
 			},
 			{
 				"id": "student_exam_discount", "guest_id": "student", "offer_day": 2,
-				"body": "小妹说考试周能不能便宜一块。",
+				"body": "Finals week: $1 off egg bagels",
 				"options": [
-					{"id": "accept", "label": "答应，第 2 天蛋肠 −¥1", "reserve": {}, "duration": "daily", "discount": {"item": "egg", "amount": 100, "day": 2}},
-					{"id": "decline", "label": "不便宜"},
+					{"id": "accept", "label": "Yes — egg bagel −$1 on Day 2", "reserve": {}, "duration": "daily", "discount": {"item": "egg", "amount": 100, "day": 2}},
+					{"id": "decline", "label": "No discount"},
 				],
 				"reward": {"flag": "student_promise_done", "extra_customers_day": 3, "extra_customers": 2},
 				"breach": {"flag": "student_broken"},
-				"settle_text_fulfill": "小妹带了两个同学来。",
+				"settle_text_fulfill": "Zoe brought two classmates along.",
 				"settle_text_breach": "",
 			},
 			{
 				"id": "li_credit", "guest_id": "li", "offer_day": 2,
-				"body": "小李想赊 ¥6，明天还 ¥8。",
+				"body": "Borrow $6, pay back $8",
 				"options": [
-					{"id": "accept", "label": "让他赊", "reserve": {}, "duration": "daily", "loan": {"amount": 600, "repay": 800, "repay_day": 3}},
-					{"id": "decline", "label": "介绍他去隔壁修车铺"},
+					{"id": "accept", "label": "Spot him the $6", "reserve": {}, "duration": "daily", "loan": {"amount": 600, "repay": 800, "repay_day": 3}},
+					{"id": "decline", "label": "Send him to the repair shop next door"},
 				],
 				"reward": {"flag": "li_promise_done"},
 				"breach": {"flag": "li_broken"},
-				"settle_text_fulfill": "小李把赊的账还了。",
+				"settle_text_fulfill": "Leo paid back what he owed.",
 				"settle_text_breach": "",
 			},
 		],
@@ -713,18 +713,18 @@ func _default_content() -> Dictionary:
 			"accuracy": 0.7,
 			"pool": ["rain", "cold", "clear"],
 			"texts": {
-				"rain": ["明天多半有雨，也可能只是阴。", "收摊时听天气预报说，明天要下雨。"],
-				"cold": ["明天要降温，记得多备蛋肠。", "明天可能冷一阵。"],
-				"clear": ["明天看着是晴天。", "明天应该是个好天。"],
+				"rain": ["Rain is likely tomorrow — or at least gray skies.", "The forecast at closing said rain tomorrow."],
+				"cold": ["A cold snap tomorrow — stock more egg bagels.", "It may turn cold tomorrow."],
+				"clear": ["Tomorrow looks sunny.", "Tomorrow should be a nice day."],
 			},
 		},
 		"steamer": {"slots": 3, "base_time": 4.0, "time_by_item": {"egg": 3.0, "meat": 3.0, "mixed": 4.0, "double_egg": 5.0, "double_meat": 5.0}, "ready_occupies_slot": false, "packaging_unlimited": true, "serve_mode": "first_fulfillable", "auto_serve": true, "waste_counts_leftover": true, "allow_cancel": false},
 		"endings": [
-			{"id": "kept_by_street", "priority": 50, "title": "被街坊留下", "conditions": {"rent_paid": false, "commitments_done_min": 2}, "para": "「{shop}」的房租没交上，可王阿姨、老周他们凑了钱。这条街没让你走。", "identity": "老好人"},
-			{"id": "keep_promise", "priority": 40, "title": "守诺的街坊店", "conditions": {"rent_paid": true, "commitments_done_min": 2}, "para": "「{shop}」交上了房租，也守住了一个个答应过街坊的小事。你在这条街上有了名字。", "identity": "手艺人"},
-			{"id": "shrewd", "priority": 30, "title": "精明的过客", "conditions": {"rent_paid": true, "commitments_broken_min": 2}, "para": "「{shop}」赚到了钱，房租也交上了。只是那些答应过的事，多半没兑现。", "identity": "生意人"},
-			{"id": "survive", "priority": 20, "title": "撑着", "conditions": {"rent_paid": true}, "para": "「{shop}」撑过来了。房租交上了，但这条街还没真正认识你。", "identity": "普通人"},
-			{"id": "fold", "priority": 0, "title": "收摊", "conditions": {}, "para": "你把「{shop}」的摊子收了。钱不够交房租，这条街还没来得及记住你。", "identity": "普通人"},
+			{"id": "kept_by_street", "priority": 50, "title": "Saved by the Street", "conditions": {"rent_paid": false, "commitments_done_min": 2}, "para": "'{shop}' came up short on rent — but Mrs. Alvarez, Big Mike and the others chipped in. The street didn't let you go.", "identity": "Soft Heart"},
+			{"id": "keep_promise", "priority": 40, "title": "The Corner's Word", "conditions": {"rent_paid": true, "commitments_done_min": 2}, "para": "'{shop}' made the rent and kept every small promise to the neighborhood. This street knows your name now.", "identity": "Craftsperson"},
+			{"id": "shrewd", "priority": 30, "title": "Sharp Operator", "conditions": {"rent_paid": true, "commitments_broken_min": 2}, "para": "'{shop}' made money and paid the rent. But most of the promises you made slipped by.", "identity": "Business Mind"},
+			{"id": "survive", "priority": 20, "title": "Holding On", "conditions": {"rent_paid": true}, "para": "'{shop}' made it through. The rent is paid, but the street doesn't really know you yet.", "identity": "Ordinary Joe"},
+			{"id": "fold", "priority": 0, "title": "Closed Up", "conditions": {}, "para": "You packed up {shop}. Without the rent, the street never had time to remember you.", "identity": "Ordinary Joe"},
 		],
 	}
 
@@ -933,15 +933,15 @@ func _debug_ending(id: String) -> void:
 	money = 12000 if rent_paid else 4000
 	if int(sc[0]) + int(sc[1]) > 0:
 		accepted.append({"id": "wang_keep_egg", "guest_id": "wang", "accepted_day": 2, "days_done": int(sc[0]), "days_broken": int(sc[1])})
-		commit_log.append({"day": 2, "kind": "accept", "guest": "王阿姨", "label": "答应，每天留 1 蛋"})
+		commit_log.append({"day": 2, "kind": "accept", "guest": "Mrs. Alvarez", "label": "Yes — hold 1 egg bagel daily"})
 		if int(sc[0]) > 0:
-			commit_log.append({"day": 3, "kind": "fulfill", "guest": "王阿姨", "text": "王阿姨的孙子吃上了你留的蛋肠。"})
+			commit_log.append({"day": 3, "kind": "fulfill", "guest": "Mrs. Alvarez", "text": "Mrs. Alvarez's grandson got the egg bagel you saved."})
 		else:
-			commit_log.append({"day": 3, "kind": "breach", "guest": "王阿姨", "text": "王阿姨今天没等到那份蛋肠。"})
+			commit_log.append({"day": 3, "kind": "breach", "guest": "Mrs. Alvarez", "text": "Mrs. Alvarez waited for an egg bagel that never came."})
 	if id == "shrewd":
 		accepted.append({"id": "zhou_wholesale", "guest_id": "zhou", "accepted_day": 2, "days_done": 0, "days_broken": 2})
-		commit_log.append({"day": 2, "kind": "accept", "guest": "工地老周", "label": "答应，每天留 5 份"})
-		commit_log.append({"day": 3, "kind": "breach", "guest": "工地老周", "text": "老周只拿到 2/5 份，脸色不太好。"})
+		commit_log.append({"day": 2, "kind": "accept", "guest": "Big Mike", "label": "Yes — hold 5 daily"})
+		commit_log.append({"day": 3, "kind": "breach", "guest": "Big Mike", "text": "Big Mike only got 2/5 — he was not happy."})
 	_finish()
 
 ## 调试/截图：把一关摆成通关或失败的现场，走真实 _finish_level 判定。
@@ -1005,10 +1005,10 @@ func _debug_level_end(outcome: String) -> void:
 					"days_done": 2, "days_broken": 0},
 			]
 			commit_log = [
-				{"day": 2, "kind": "accept", "guest": "王阿姨", "label": "答应，每天留 1 蛋"},
-				{"day": 2, "kind": "accept", "guest": "工地老周", "label": "答应，每天留 5 份"},
-				{"day": 3, "kind": "fulfill", "guest": "王阿姨", "text": "王阿姨的孙子吃上了你留的蛋肠。"},
-				{"day": 3, "kind": "fulfill", "guest": "工地老周", "text": "老周拿走了 5 份蛋肉肠。"},
+				{"day": 2, "kind": "accept", "guest": "Mrs. Alvarez", "label": "Yes — hold 1 egg bagel daily"},
+				{"day": 2, "kind": "accept", "guest": "Big Mike", "label": "Yes — hold 5 daily"},
+				{"day": 3, "kind": "fulfill", "guest": "Mrs. Alvarez", "text": "Mrs. Alvarez's grandson got the egg bagel you saved."},
+				{"day": 3, "kind": "fulfill", "guest": "Big Mike", "text": "Big Mike took all 5 BEC bagels."},
 			]
 			if level_id == "1-5":
 				# 早高峰失客 1 人，仍 <= 3；毛利 370 够 165 门槛。
@@ -1102,14 +1102,14 @@ func _shot_cache_load(shot: String, key: String) -> bool:
 		return false
 	var bytes := FileAccess.get_file_as_bytes(src)
 	if bytes.size() == 0:
-		push_warning("[shot] 缓存为空，重新渲染：%s" % src)
+		push_warning("[shot] cache empty, re-rendering: %s" % src)
 		return false
 	var out_dir := shot.get_base_dir()
 	if out_dir != "" and out_dir != ".":
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(out_dir))
 	var f := FileAccess.open(shot, FileAccess.WRITE)
 	if f == null:
-		push_warning("[shot] 复用写不了 %s（错误 %d）" % [shot, FileAccess.get_open_error()])
+		push_warning("[shot] cannot write cached copy %s (error %d)" % [shot, FileAccess.get_open_error()])
 		return false
 	f.store_buffer(bytes)
 	f.close()
@@ -1123,14 +1123,14 @@ func _shot_cache_store(shot: String, key: String) -> void:
 		return
 	var bytes := FileAccess.get_file_as_bytes(shot)
 	if bytes.size() == 0:
-		push_warning("[shot] 缓存失败：%s 是空文件" % shot)
+		push_warning("[shot] cache failed: %s is empty" % shot)
 		return
 	var dir := _shot_cache_dir_path()
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
 	var dst := dir.path_join(key + ".png")
 	var f := FileAccess.open(dst, FileAccess.WRITE)
 	if f == null:
-		push_warning("[shot] 缓存写不了 %s（错误 %d）" % [dst, FileAccess.get_open_error()])
+		push_warning("[shot] cannot write cache %s (error %d)" % [dst, FileAccess.get_open_error()])
 		return
 	f.store_buffer(bytes)
 	f.close()
@@ -1142,7 +1142,7 @@ func _shot_cache_store(shot: String, key: String) -> void:
 	if mf != null:
 		mf.store_string(JSON.stringify(meta, "\t", true) + "\n")
 		mf.close()
-	print("[shot] cached %s（key=%s）" % [dst, key.substr(0, 12)])
+	print("[shot] cached %s (key=%s)" % [dst, key.substr(0, 12)])
 
 
 # ---- 自动化验收：--advance / --dump-state ------------------------------------------------
@@ -1329,7 +1329,7 @@ func _write_json(path: String, data: Dictionary) -> bool:
 		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))
 	var f := FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
-		push_error("[dump-state] 写不了 %s（错误 %d）" % [path, FileAccess.get_open_error()])
+		push_error("[dump-state] cannot write %s (error %d)" % [path, FileAccess.get_open_error()])
 		return false
 	f.store_string(JSON.stringify(data, "\t", true) + "\n")
 	f.close()
@@ -1418,11 +1418,11 @@ func _capture_shot() -> void:
 	if stage != null and is_instance_valid(stage) and stage.ok:
 		stage.shutdown()
 	if err == OK:
-		print("[shot] %s %dx%d（窗口 %s）" % [shot_path, img.get_width(), img.get_height(), get_window().size])
+		print("[shot] %s %dx%d (window %s)" % [shot_path, img.get_width(), img.get_height(), get_window().size])
 		_shot_cache_store(shot_path, String(shot_cache.get("key", "")))
 		get_tree().quit(0)
 	else:
-		push_error("[shot] 保存失败 %s（错误 %d）" % [shot_path, err])
+		push_error("[shot] save failed %s (error %d)" % [shot_path, err])
 		get_tree().quit(1)
 
 func _sync_ui() -> void:
@@ -1437,7 +1437,7 @@ func _init_stage() -> void:
 	if render_mode != "hd2d":
 		return
 	if not ResourceLoader.exists("res://assets/3d/street.glb") or not ResourceLoader.exists("res://assets/3d/chars.glb"):
-		push_warning("[stage3d] 缺少 assets/3d/street.glb 或 chars.glb，回退 2D 绘制。")
+		push_warning("[stage3d] missing assets/3d/street.glb or chars.glb; falling back to 2D art.")
 		return
 	var st := Stage3D.new()
 	st.name = "Stage3D"
@@ -1472,7 +1472,7 @@ func _sync_stage() -> void:
 func _start_music() -> void:
 	var stream := ResourceLoader.load("res://assets/audio/morning_loop.wav", "", ResourceLoader.CACHE_MODE_IGNORE) as AudioStreamWAV
 	if stream == null:
-		push_warning("BGM 未加载：assets/audio/morning_loop.wav")
+		push_warning("BGM not loaded: assets/audio/morning_loop.wav")
 		return
 	stream.loop_mode = AudioStreamWAV.LOOP_FORWARD
 	stream.loop_begin = 0
@@ -1499,7 +1499,7 @@ func _load_sfx() -> void:
 		var path := "res://assets/audio/sfx/%s.wav" % name
 		var st := ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as AudioStreamWAV
 		if st == null:
-			push_warning("音效未加载：%s" % path)
+			push_warning("SFX not loaded: %s" % path)
 		else:
 			sfx_streams[name] = st
 	var vol := linear_to_db(clampf(_b("sfx_volume", 0.7), 0.001, 1.0))
@@ -1611,7 +1611,7 @@ func reset_run() -> void:
 	_reset_runtime_state()
 	rng.seed = run_seed
 	money = _b_fen("start_money", 45.0)
-	shop_name = String(balance.get("shop_name", "早点"))
+	shop_name = String(balance.get("shop_name", "Early Bird"))
 	_reset_prices()
 	stock_egg = int(balance.get("start_stock_egg", 8))
 	stock_meat = int(balance.get("start_stock_meat", 6))
@@ -1683,7 +1683,7 @@ func _init_save_and_campaign() -> void:
 		campaign["rep"] = rep_start
 	if not (campaign.get("guest_relations", {}) is Dictionary):
 		campaign["guest_relations"] = {}
-	print("[level] 存档 %s · 解锁 %d 关 · 当前 %s · 已通关 %d" % [
+	print("[level] save %s · %d unlocked · current %s · cleared %d" % [
 		save_path, unlocked_levels.size(), current_level_id, _cleared_count()])
 
 
@@ -1756,7 +1756,7 @@ func _save_campaign() -> void:
 	}
 	var err: int = save_manager.save_state(save_path, state)
 	if err != OK:
-		push_warning("[save] 写档失败：%s（错误 %d）" % [save_path, err])
+		push_warning("[save] write failed: %s (error %d)" % [save_path, err])
 
 
 # ---- 关卡选择（M1 精简列表） ---------------------------------------------------------------
@@ -1774,8 +1774,8 @@ func level_menu_items() -> Array:
 			"id": id,
 			"real": real,
 			"placeholder": not real,
-			"title": String(cfg.get("title", "敬请期待")),
-			"subtitle": String(cfg.get("subtitle", "这一关还在写账本（M2 开放）")),
+			"title": String(cfg.get("title", "Coming Soon")),
+			"subtitle": String(cfg.get("subtitle", "This level is still being written (opens in M2)")),
 			"tag": String(cfg.get("new_element_tag", "")),
 			"goal": _goal_label_summary(cfg),
 			"locked": (not real) or not unlocked_levels.has(id),
@@ -1799,7 +1799,7 @@ func level_preview(i: int) -> String:
 		return ""
 	var it: Dictionary = items[i]
 	if not bool(it["real"]):
-		return "这一关还在写账本（M2 开放）。"
+		return "This level is still being written (opens in M2)."
 	var cfg: Dictionary = level_by_id[String(it["id"])]
 	var rec: Dictionary = level_records.get(String(it["id"]), {})
 	var cash := 0
@@ -1820,10 +1820,10 @@ func level_preview(i: int) -> String:
 		stock_m = _carry_stock_from(campaign, "meat")
 	var ratio := int(round(float(carryover_cfg.get("cash_ratio", 0.30)) * 100.0))
 	var tag := String(cfg.get("new_element_tag", ""))
-	var line2 := "开局资金 %s（含 %d%% 结转）" % [_yuan(cash), ratio]
+	var line2 := "Starting cash %s (incl. %d%% carry-over)" % [_yuan(cash), ratio]
 	if tag != "":
-		line2 = "新元素：%s · %s" % [tag, line2]
-	return "本关目标：%s\n%s\n继承备货 蛋%d 肉%d · 继承口碑 %.1f · 熟客 %d 位" % [
+		line2 = "New: %s · %s" % [tag, line2]
+	return "Goal: %s\n%s\nCarried stock: egg %d bacon %d · rep %.1f · %d regulars" % [
 		_goal_label_summary(cfg), line2, stock_e, stock_m, r, _familiar_count()]
 
 
@@ -1936,10 +1936,10 @@ func _next_level_id(id: String) -> String:
 func start_level(id: String, opts: Dictionary = {}) -> bool:
 	var cfg: Dictionary = level_by_id.get(id, {})
 	if cfg.is_empty():
-		push_error("[level] 未知关卡：%s" % id)
+		push_error("[level] unknown level: %s" % id)
 		return false
 	if not level_errors.is_empty():
-		push_error("[level] 关卡配置有误，拒绝开始：%s" % id)
+		push_error("[level] bad level config, refusing to start: %s" % id)
 		return false
 	var sim := bool(opts.get("sim", false))
 	if campaign.is_empty():
@@ -1950,7 +1950,7 @@ func start_level(id: String, opts: Dictionary = {}) -> bool:
 	level_id = id
 	level_cfg = cfg
 	rng.seed = run_seed
-	shop_name = String(balance.get("shop_name", "早点"))
+	shop_name = String(balance.get("shop_name", "Early Bird"))
 	_reset_prices()
 	var rec: Dictionary = level_records.get(id, {})
 	var snap: Dictionary = {}
@@ -1988,9 +1988,9 @@ func start_level(id: String, opts: Dictionary = {}) -> bool:
 		_save_campaign()
 	if not sim:
 		var from_snap := rec.has("pre_snapshot") and not opts.has("snapshot")
-		print("[level] %s %s · 开局 %s · 口碑 %.1f · 继承备货 蛋%d 肉%d · %s" % [
+		print("[level] %s %s · start %s · rep %.1f · carried egg %d bacon %d · %s" % [
 			id, String(cfg.get("title", "")), _yuan(money), rep,
-			inherited_egg, inherited_meat, "关前快照" if from_snap else "按结转公式"])
+			inherited_egg, inherited_meat, "pre-level snapshot" if from_snap else "carry-over formula"])
 	_sync_ui()
 	return true
 
@@ -2064,7 +2064,7 @@ func _setup_familiar_guests() -> void:
 	var names: Array = []
 	for gid in familiar_guests:
 		names.append(String(_guest_def(String(gid)).get("name", gid)))
-	story_log.append("第1天：账本上还记着%s的情。" % "、".join(names))
+	story_log.append("Day 1: the ledger still remembers %s." % ", ".join(names))
 
 
 ## 街坊是否在第 d 天出现。
@@ -2211,7 +2211,7 @@ func _settle_packed_level_end() -> void:
 		sl["t_left"] = 0.0
 		sl["t_total"] = 0.0
 	if cleared > 0:
-		story_log.append("关末打包区还剩 %d 份没卖出去，按浪费结算后清零。" % cleared)
+		story_log.append("%d to-go items went unsold at close — counted as waste and cleared." % cleared)
 
 
 func _finish_level() -> void:
@@ -2224,12 +2224,12 @@ func _finish_level() -> void:
 	elif money >= rent:
 		money -= rent
 		rent_paid = true
-		story_log.append("第%d天：你凑够了房租 %s。" % [day, _yuan(rent)])
+		story_log.append("Day %d: you made the rent %s." % [day, _yuan(rent)])
 	else:
-		story_log.append("第%d天：房租还差 %s。" % [day, _yuan(rent - money)])
+		story_log.append("Day %d: rent still short %s." % [day, _yuan(rent - money)])
 		_protection_level(rent)
 		if rent_paid:
-			story_log.append("第%d天：你凑够了房租 %s。" % [day, _yuan(rent)])
+			story_log.append("Day %d: you made the rent %s." % [day, _yuan(rent)])
 	var summary := _level_summary()
 	var flags := LevelGoals.stamp_flags(level_cfg, summary)
 	var goals: Array = []
@@ -2242,7 +2242,7 @@ func _finish_level() -> void:
 			fail_reasons.append(String(g.get("label", g.get("type", ""))))
 	var cleared := bool(flags["primary"]) and not level_bankrupt
 	if level_bankrupt:
-		fail_reasons.append("钱不够出摊，摊子开不下去了")
+		fail_reasons.append("Not enough cash to open — the cart can't go on")
 	var next_id := _next_level_id(level_id)
 	var next_cash := 0
 	if next_id != "" and level_by_id.has(next_id):
@@ -2279,7 +2279,7 @@ func _finish_level() -> void:
 		level_result["chapter_final"] = true
 		level_result["chapter_ending"] = {
 			"id": eid,
-			"title": String(end.get("title", "结局")),
+			"title": String(end.get("title", "Ending")),
 			"para": String(end.get("para", "")).replace("{shop}", shop_name),
 			"identity": eidentity,
 			"readback": _build_readback(eid),
@@ -2303,9 +2303,9 @@ func _protection_level(rent: int) -> void:
 		var cap := _b_fen("protect_grant", 18.0) if grant else _b_fen("protect_lucky", 20.0)
 		var amt := mini(maxi(0, rent - money), cap)
 		money += amt
-		_line("街坊凑的钱" if grant else "老客多给的钱", amt)
-		story_log.append("第%d天：钱不够，%s %s（新手保护 %d/2）。" % [
-			day, "街坊们凑了" if grant else "一位老客多给了", _yuan(amt), protection])
+		_line("Neighbors chipped in" if grant else "Extra tip from a regular", amt)
+		story_log.append("Day %d: short on cash — %s %s (starter protection %d/2)." % [
+			day, "neighbors chipped in" if grant else "a regular tipped extra", _yuan(amt), protection])
 		_sfx("protect")
 	if money >= rent:
 		money -= rent
@@ -2365,8 +2365,8 @@ func _event_info(id: String) -> Dictionary:
 	for e in content.get("events", []):
 		if String(e.get("id", "")) == id:
 			return (e as Dictionary).duplicate(true)
-	push_warning("[content] 未知事件 %s，回退晴天" % id)
-	return {"id": "clear", "name": "晴", "note": "寻常的一天", "cust": 1.0, "cost": 1.0, "fee": 0, "bonus": 0}
+	push_warning("[content] unknown event %s, falling back to clear" % id)
+	return {"id": "clear", "name": "Clear", "note": "An ordinary day", "cust": 1.0, "cost": 1.0, "fee": 0, "bonus": 0}
 
 func _event_pool(d: int) -> Array:
 	if not level_cfg.is_empty() and level_cfg.get("event_pools", {}) is Dictionary:
@@ -2442,7 +2442,7 @@ func _note_verbal_guests() -> void:
 			continue
 		var txt := String(g.get("verbal_text", ""))
 		if txt != "":
-			story_log.append("第%d天：%s%s" % [day, String(g.get("name", gid)), txt])
+			story_log.append("Day %d: %s%s" % [day, String(g.get("name", gid)), txt])
 
 ## 备货页口头承诺提示（不占「最多答应 2 件」的名额）。
 func verbal_guest_line() -> String:
@@ -2454,7 +2454,7 @@ func verbal_guest_line() -> String:
 			continue
 		if not _guest_appears(gid, day):
 			continue
-		return "口头承诺：%s%s（不占名额 · 断货就流失）" % [
+		return "Verbal promise: %s%s (no slot used · lost if sold out)" % [
 			String(g.get("name", gid)), String(g.get("verbal_text", ""))]
 	return ""
 
@@ -2479,14 +2479,14 @@ func _fields() -> Array:
 		out.append({
 			"kind": "price",
 			"item": String(it["id"]),
-			"label": "价格",
+			"label": "Price",
 			"step": int(it.get("price_step", 50)),
 			"min": int(it.get("price_min", 100)),
 			"max": int(it.get("price_max", 1600)),
 		})
 	var base_cap := int(balance.get("max_stock", 24))
-	out.append({"kind": "stock", "ingredient": "egg", "label": "备货", "step": 1, "min": 0, "max": int(stock_cap.get("egg", base_cap))})
-	out.append({"kind": "stock", "ingredient": "meat", "label": "备货", "step": 1, "min": 0, "max": int(stock_cap.get("meat", base_cap))})
+	out.append({"kind": "stock", "ingredient": "egg", "label": "Stock", "step": 1, "min": 0, "max": int(stock_cap.get("egg", base_cap))})
+	out.append({"kind": "stock", "ingredient": "meat", "label": "Stock", "step": 1, "min": 0, "max": int(stock_cap.get("meat", base_cap))})
 	return out
 
 func _adjust_field(i: int, dir: int) -> void:
@@ -2515,7 +2515,7 @@ func _adjust_field(i: int, dir: int) -> void:
 				stock_egg = cur
 			else:
 				stock_meat = cur
-			_flash("手上的钱不够备这么多。")
+			_flash("You don't have enough cash to stock that much.")
 	_sync_ui()
 
 func _unit_cost(kind: String) -> int:
@@ -2580,9 +2580,9 @@ func _open_shop() -> void:
 	var short := reserve_shortfall()
 	if not short.is_empty() and not reserve_confirmed:
 		var s0: Dictionary = short[0]
-		_open_choice("reserve", "还差 %d 份%s才能兑现%s的承诺。现在开门会违约。" % [
+		_open_choice("reserve", "Short %d %s — not enough to keep the promise to %s. Opening now breaks it." % [
 			int(s0["need"]), String(s0["label"]), String(s0["name"])],
-			["回去补货", "照常开门（违约）"])
+			["Go restock", "Open anyway (breach)"])
 		return
 	_do_open_shop()
 
@@ -2599,27 +2599,27 @@ func _do_open_shop() -> void:
 			level_bankrupt = true
 			_finish_level()
 			return
-		_flash("钱不够备货和出摊。")
+		_flash("Not enough cash for stock and stall fee.")
 		return
 	money -= total
 	cost += total
 	# 营业账本只留一行成本，把位置让给逐笔流水。
 	if total > 0:
-		_line("备料 + 出摊", -total)
+		_line("Stock + stall fee", -total)
 	else:
-		_line("没有备货，直接开门", 0)
+		_line("No stock — opened empty", 0)
 	var fee := int(morning_event.get("fee", 0))
 	if fee > 0:
 		money -= fee
-		_line("城管罚款", -fee)
-		story_log.append("第%d天：城管来检查，罚了 %s。" % [day, _yuan(fee)])
-		_flash("城管罚了 %s。" % _yuan(fee))
+		_line("Health fine", -fee)
+		story_log.append("Day %d: the health inspector came by — fined %s." % [day, _yuan(fee)])
+		_flash("The health inspector fined you %s." % _yuan(fee))
 	var bon := int(morning_event.get("bonus", 0))
 	if bon > 0:
 		money += bon
-		_line("彩票中奖", bon)
-		story_log.append("第%d天：运气不错，白得 %s。" % [day, _yuan(bon)])
-		_flash("彩票中了 %s。" % _yuan(bon))
+		_line("Lottery win", bon)
+		story_log.append("Day %d: lucky day — a scratch ticket won %s." % [day, _yuan(bon)])
+		_flash("Lucky day — a scratch ticket won %s." % _yuan(bon))
 	steamer_slots = []
 	for i in range(_slots()):
 		steamer_slots.append({"state": "empty", "item_id": "", "t_left": 0.0, "t_total": 0.0})
@@ -2723,11 +2723,11 @@ func _start_steam(item_id: String) -> bool:
 	if phase != Phase.SERVICE or not choice.is_empty():
 		return false
 	if not _orderable_items().has(item_id):
-		_flash("今天没有%s。" % _item_name(item_id))
+		_flash("No %s left today." % _item_name(item_id))
 		return false
 	var slot := _free_slot()
 	if slot < 0:
-		_flash("蒸笼都在蒸，稍等一格空出")
+		_flash("All warmers busy — wait for a free slot")
 		return false
 	var it := _item(item_id)
 	if it.is_empty():
@@ -2736,8 +2736,8 @@ func _start_steam(item_id: String) -> bool:
 	var need_egg := int(cost.get("egg", 0))
 	var need_meat := int(cost.get("meat", 0))
 	if sellable_egg() < need_egg or sellable_meat() < need_meat:
-		var what := "蛋" if sellable_egg() < need_egg else "肉"
-		_flash("缺%s，蒸不了%s。" % [what, _item_name(item_id)])
+		var what := "Egg" if sellable_egg() < need_egg else "Bacon"
+		_flash("Out of %s — cannot cook %s." % [what, _item_name(item_id)])
 		return false
 	stock_egg -= need_egg
 	stock_meat -= need_meat
@@ -2795,14 +2795,14 @@ func _serve_customer(c: Dictionary) -> void:
 		total += amount
 		sold_by_item[id] = int(sold_by_item.get(id, 0)) + take
 		windows_lit = mini(int(balance.get("customers", 12)), windows_lit + take)
-		_line("%s：%s ×%d" % [c["name"], _item_name(String(id)), take], amount, String(id))
+		_line("%s: %s ×%d" % [c["name"], _item_name(String(id)), take], amount, String(id))
 	c["hop"] = 0.18
 	if total > 0:
 		_sfx("coin")
 		floaters.append({"text": "+" + _yuan(total), "pos": Vector2(520.0, 430.0), "t": 0.0, "color": C_GOOD})
 	if not goal_done and sold >= target:
 		goal_done = true
-		_flash("今日目标达成。")
+		_flash("Today's goal reached.")
 		_sfx("goal")
 	_finish_customer(c)
 
@@ -2820,12 +2820,12 @@ func _finish_customer(c: Dictionary) -> void:
 		chen_met = true
 		chen_lost = false
 		var cdef := _guest_def("chen")
-		story_log.append("第%d天：%s" % [day, String(cdef.get("met_text", "小陈记住了你的摊子。"))])
+		story_log.append("Day %d: %s" % [day, String(cdef.get("met_text", "Nurse Chen remembers your cart."))])
 	if rng.randf() < _b("tip_chance", 0.08) + familiar_tip_today:
 		var tip := _b_fen("tip_amount", 2.0)
 		money += tip
 		income += tip
-		_line("小费", tip)
+		_line("Tip", tip)
 
 func _leave_reason(c: Dictionary) -> String:
 	var need := _next_needed(c)
@@ -2848,13 +2848,13 @@ func _leave_customer(c: Dictionary) -> void:
 		chen_lost = true
 		chen_met = false
 		var cdef := _guest_def("chen")
-		story_log.append("第%d天：%s" % [day, String(cdef.get("lost_text", "小陈没等到，之后再没来。"))])
+		story_log.append("Day %d: %s" % [day, String(cdef.get("lost_text", "Nurse Chen didn't get hers and never came back."))])
 	stockout_reasons[reason] = int(stockout_reasons.get(reason, 0)) + 1
 	stockouts += 1
 	rep = maxf(0.0, rep - _b("leave_rep", 0.4))
-	var label: String = String({"no_stock": "没料", "steamer_full": "蒸笼满", "wrong_ready": "蒸错", "late": "来不及"}.get(reason, reason))
-	_line("%s等不及走了" % c["name"], 0)
-	story_log.append("第%d天：%s等不及走了（%s）。" % [day, c["name"], label])
+	var label: String = String({"no_stock": "No stock", "steamer_full": "Warmers full", "wrong_ready": "Wrong order", "late": "Too late"}.get(reason, reason))
+	_line("%s gave up and left" % c["name"], 0)
+	story_log.append("Day %d: %s gave up and left (%s)." % [day, c["name"], label])
 	floaters.append({"text": label, "pos": Vector2(520.0, 430.0), "t": 0.0, "color": C_SEAL})
 	_sfx("leave")
 	for i in range(queue.size()):
@@ -2869,12 +2869,12 @@ func _steamer_status_text(compact: bool = false) -> String:
 		var st := String(sl.get("state", "empty"))
 		var nm := _item_short(String(sl.get("item_id", "")))
 		if st == "steaming":
-			parts.append("%s蒸" % nm)
+			parts.append("%s cooking" % nm)
 		else:
-			parts.append("空")
+			parts.append("empty")
 	if compact:
-		return "蒸笼 " + "·".join(parts) + "｜打包 %d" % _packed_total()
-	return "蒸笼：" + " · ".join(parts) + " ｜ 打包：" + _packed_detail()
+		return "Warmer " + "·".join(parts) + " | to-go %d" % _packed_total()
+	return "Warmer: " + "·".join(parts) + " | to-go " + _packed_detail()
 
 ## 打包区明细：蛋肠2 肉肠1；空时返回 "0"。太长时外层退回只显示总数。
 func _packed_detail() -> String:
@@ -2882,11 +2882,11 @@ func _packed_detail() -> String:
 	for id in item_ids:
 		var n := _packed_count(String(id))
 		if n > 0:
-			parts.append("%s%d" % [_item_short(String(id)), n])
+			parts.append("%s×%d" % [_item_short(String(id)), n])
 	if parts.is_empty():
 		return "0"
 	var detail := " ".join(parts)
-	return detail if detail.length() <= 10 else str(_packed_total())
+	return detail if detail.length() <= 16 else str(_packed_total())
 
 func _item_short(id: String) -> String:
 	var it := _item(id)
@@ -3050,8 +3050,8 @@ func _choose_impl(i: int) -> void:
 					var cash := int(eff["cash"])
 					money += cash
 					cost += -cash
-					_line("加急费", cash)
-				story_log.append("第%d天：%s——选了「%s」。" % [day, morning_event.get("name", ""), opts[i].get("label", "")])
+					_line("Rush fee", cash)
+				story_log.append("Day %d: %s — chose '%s'." % [day, morning_event.get("name", ""), opts[i].get("label", "")])
 	choice = {}
 
 func _serve(item_id: String) -> void:
@@ -3083,7 +3083,7 @@ func _end_service() -> void:
 	leftover = stock_egg + stock_meat + waste_units
 	leftover_cost = stock_egg * _unit_cost("egg") + stock_meat * _unit_cost("meat") + waste_cost
 	if leftover > 0:
-		_line("剩货 原料 蛋%d/肉%d · 打包未售 %d 份 · 白花 %s" % [stock_egg, stock_meat, waste_units, _yuan(leftover_cost)], 0)
+		_line("Leftover: egg %d / bacon %d · %d to-go unsold · wasted %s" % [stock_egg, stock_meat, waste_units, _yuan(leftover_cost)], 0)
 	_settle_commitment()
 	if not level_cfg.is_empty():
 		level_day_stockouts.append(int(stockouts))
@@ -3138,11 +3138,11 @@ func _commit_progress(c: Dictionary) -> Dictionary:
 func _commit_reward_text(c: Dictionary) -> String:
 	var reward: Dictionary = c.get("reward", {})
 	if reward.has("cash"):
-		return "奖 %s" % _yuan(_commit_reward_amount("commit_volume_cash", int(reward["cash"])))
+		return "Bonus %s" % _yuan(_commit_reward_amount("commit_volume_cash", int(reward["cash"])))
 	if reward.has("rent_cut"):
-		return "房租 −%s" % _yuan(_commit_reward_amount("commit_nostock_rent_cut", int(reward["rent_cut"])))
+		return "Rent −%s" % _yuan(_commit_reward_amount("commit_nostock_rent_cut", int(reward["rent_cut"])))
 	if reward.has("rep"):
-		return "口碑 +%.1f" % float(reward["rep"])
+		return "Rep +%.1f" % float(reward["rep"])
 	return ""
 
 func _commit_desc(c: Dictionary) -> String:
@@ -3272,7 +3272,7 @@ func accept_commitment(id: String) -> bool:
 	if not is_guest_enabled(String(c.get("guest_id", ""))):
 		return false
 	if not can_accept_more():
-		_flash("最多答应 2 件。")
+		_flash("You can take at most 2 promises.")
 		return false
 	if int(c.get("offer_day", 2)) != day:
 		return false
@@ -3290,8 +3290,8 @@ func accept_commitment(id: String) -> bool:
 	if loan.has("amount"):
 		var amt := int(loan["amount"])
 		money -= amt
-		_line("借给%s" % _guest_name(c), -amt)
-		story_log.append("第%d天：你让%s赊了 %s。" % [day, _guest_name(c), _yuan(amt)])
+		_line("Loan to %s" % _guest_name(c), -amt)
+		story_log.append("Day %d: you spotted %s %s on credit." % [day, _guest_name(c), _yuan(amt)])
 	_refresh_reserves()
 	_sync_ui()
 	return true
@@ -3334,15 +3334,15 @@ func _guest_needing(kind: String) -> String:
 func reserve_shortfall() -> Array:
 	var out: Array = []
 	if stock_egg < reserved_egg:
-		out.append({"kind": "egg", "label": "蛋", "need": reserved_egg - stock_egg, "name": _guest_needing("egg")})
+		out.append({"kind": "egg", "label": "Egg", "need": reserved_egg - stock_egg, "name": _guest_needing("egg")})
 	if stock_meat < reserved_meat:
-		out.append({"kind": "meat", "label": "肉", "need": reserved_meat - stock_meat, "name": _guest_needing("meat")})
+		out.append({"kind": "meat", "label": "Bacon", "need": reserved_meat - stock_meat, "name": _guest_needing("meat")})
 	return out
 
 func reserve_line() -> String:
 	if accepted.is_empty():
 		return ""
-	return "承诺预留：蛋 %d · 肉 %d ｜ 今天可卖 蛋 %d · 肉 %d" % [reserved_egg, reserved_meat, sellable_egg(), sellable_meat()]
+	return "Held egg %d · bacon %d | sell egg %d · bacon %d" % [reserved_egg, reserved_meat, sellable_egg(), sellable_meat()]
 
 func _sale_price(id: String) -> int:
 	var p := int(prices.get(id, 0))
@@ -3389,15 +3389,15 @@ func _settle_wang(a: Dictionary, c: Dictionary) -> void:
 		memory_gift = true
 		var reward: Dictionary = c.get("reward", {})
 		rep = minf(5.0, rep + float(reward.get("rep", 0.0)))
-		_line("%s：留的蛋肠" % nm, 0)
-		story_log.append("第%d天：%s" % [day, c.get("settle_text_fulfill", "")])
+		_line("%s: held egg bagel" % nm, 0)
+		story_log.append("Day %d: %s" % [day, c.get("settle_text_fulfill", "")])
 		commit_log.append({"day": day, "kind": "fulfill", "guest": nm, "text": String(c.get("settle_text_fulfill", ""))})
 	else:
 		_mark_commitment(a, false)
 		var breach: Dictionary = c.get("breach", {})
 		rep = maxf(0.0, rep + float(breach.get("rep", 0.0)))
-		_line("%s：没留出蛋" % nm, 0)
-		story_log.append("第%d天：%s" % [day, c.get("settle_text_breach", "")])
+		_line("%s: no egg held" % nm, 0)
+		story_log.append("Day %d: %s" % [day, c.get("settle_text_breach", "")])
 		commit_log.append({"day": day, "kind": "breach", "guest": nm, "text": String(c.get("settle_text_breach", ""))})
 
 func _settle_zhou(a: Dictionary, c: Dictionary) -> void:
@@ -3415,26 +3415,26 @@ func _settle_zhou(a: Dictionary, c: Dictionary) -> void:
 		income += amt
 		sold += n
 		sold_by_item["mixed"] = int(sold_by_item.get("mixed", 0)) + n
-		_line("%s：蛋肉肠 ×%d（批发）" % [nm, n], amt, "mixed")
+		_line("%s: BEC ×%d (wholesale)" % [nm, n], amt, "mixed")
 	if n >= want:
 		_mark_commitment(a, true)
 		zhou_paid = true
 		var reward: Dictionary = c.get("reward", {})
 		rep = minf(5.0, rep + float(reward.get("rep", 0.0)))
-		story_log.append("第%d天：%s" % [day, c.get("settle_text_fulfill", "")])
+		story_log.append("Day %d: %s" % [day, c.get("settle_text_fulfill", "")])
 		commit_log.append({"day": day, "kind": "fulfill", "guest": nm, "text": String(c.get("settle_text_fulfill", ""))})
 	else:
 		_mark_commitment(a, false)
 		var breach: Dictionary = c.get("breach", {})
 		rep = maxf(0.0, rep + float(breach.get("rep", 0.0)))
 		var btxt := String(c.get("settle_text_breach", "")).replace("{n}", str(n))
-		story_log.append("第%d天：%s" % [day, btxt])
+		story_log.append("Day %d: %s" % [day, btxt])
 		commit_log.append({"day": day, "kind": "breach", "guest": nm, "text": btxt})
 
 func _settle_student(a: Dictionary, c: Dictionary) -> void:
 	_mark_commitment(a, student_served_today)
 	if student_served_today:
-		story_log.append("第%d天：%s" % [day, c.get("settle_text_fulfill", "")])
+		story_log.append("Day %d: %s" % [day, c.get("settle_text_fulfill", "")])
 		commit_log.append({"day": day, "kind": "fulfill", "guest": _guest_name(c), "text": String(c.get("settle_text_fulfill", ""))})
 
 func _settle_li(a: Dictionary, c: Dictionary) -> void:
@@ -3443,9 +3443,9 @@ func _settle_li(a: Dictionary, c: Dictionary) -> void:
 	var amt := int(loan.get("repay", 0))
 	money += amt
 	income += amt
-	_line("小李：还钱", amt)
+	_line("Leo: repayment", amt)
 	_mark_commitment(a, true)
-	story_log.append("第%d天：%s" % [day, c.get("settle_text_fulfill", "")])
+	story_log.append("Day %d: %s" % [day, c.get("settle_text_fulfill", "")])
 	commit_log.append({"day": day, "kind": "fulfill", "guest": _guest_name(c), "text": String(c.get("settle_text_fulfill", ""))})
 
 func _generate_forecast() -> void:
@@ -3478,7 +3478,7 @@ func _forecast_line(id: String) -> String:
 		var arr: Array = texts[id]
 		return String(arr[rng.randi_range(0, arr.size() - 1)])
 	var t := String(_event_info(id).get("forecast_text", ""))
-	return t if t != "" else "明天说不太准。"
+	return t if t != "" else "Hard to say about tomorrow."
 
 func _settle_commitment() -> void:
 	if not is_commitments_enabled():
@@ -3495,20 +3495,20 @@ func _settle_commitment() -> void:
 		if reward.has("cash"):
 			var amt := _commit_reward_amount("commit_volume_cash", int(reward["cash"]))
 			money += amt
-			_line("今日承诺：%s 达成" % cname, amt)
-			story_log.append("第%d天：今日承诺「%s」达成，奖了 %s。" % [day, cname, _yuan(amt)])
+			_line("Daily vow: %s done" % cname, amt)
+			story_log.append("Day %d: daily vow '%s' kept — earned %s." % [day, cname, _yuan(amt)])
 		elif reward.has("rent_cut"):
 			var cut := _commit_reward_amount("commit_nostock_rent_cut", int(reward["rent_cut"]))
 			rent_cut += cut
-			_line("今日承诺：%s 达成" % cname, 0)
-			story_log.append("第%d天：今天零断货，房租减了 %s。" % [day, _yuan(cut)])
+			_line("Daily vow: %s done" % cname, 0)
+			story_log.append("Day %d: zero stockouts today — rent cut by %s." % [day, _yuan(cut)])
 		elif reward.has("rep"):
 			rep = minf(5.0, rep + float(reward["rep"]))
-			_line("今日承诺：%s 达成" % cname, 0)
-			story_log.append("第%d天：今日承诺「%s」达成，街坊口碑涨了。" % [day, cname])
+			_line("Daily vow: %s done" % cname, 0)
+			story_log.append("Day %d: daily vow '%s' kept — reputation up." % [day, cname])
 	else:
-		_line("今日承诺：%s 未达成" % cname, 0)
-		story_log.append("第%d天：今日承诺「%s」没达成。" % [day, cname])
+		_line("Daily vow: %s missed" % cname, 0)
+		story_log.append("Day %d: daily vow '%s' missed." % [day, cname])
 
 func _after_settle() -> void:
 	if day < days_total():
@@ -3524,10 +3524,10 @@ func _after_settle() -> void:
 	if money >= rent:
 		money -= rent
 		rent_paid = true
-		story_log.append("第%d天：你凑够了房租 %s。" % [day, _yuan(rent)])
+		story_log.append("Day %d: you made the rent %s." % [day, _yuan(rent)])
 		_finish()
 	else:
-		story_log.append("第%d天：房租还差 %s。" % [day, _yuan(rent - money)])
+		story_log.append("Day %d: rent still short %s." % [day, _yuan(rent - money)])
 		_protection(rent)
 	_sync_ui()
 
@@ -3542,8 +3542,8 @@ func _protection(rent: int) -> void:
 	var shortfall := maxi(0, rent - money)
 	var amt := mini(shortfall, cap)
 	money += amt
-	_line("街坊凑的钱" if grant else "老客多给的钱", amt)
-	story_log.append("第%d天：钱不够，%s %s（新手保护 %d/2）。" % [day, "街坊们凑了" if grant else "一位老客多给了", _yuan(amt), protection])
+	_line("Neighbors chipped in" if grant else "Extra tip from a regular", amt)
+	story_log.append("Day %d: short on cash — %s %s (starter protection %d/2)." % [day, "neighbors chipped in" if grant else "a regular tipped extra", _yuan(amt), protection])
 	if money >= rent:
 		money -= rent
 		rent_paid = true
@@ -3566,14 +3566,14 @@ func _pick_ending() -> Dictionary:
 			best_p = p
 			best = e
 	if best.is_empty():
-		best = {"id": "fold", "title": "收摊", "para": "你把「{shop}」的摊子收了。", "identity": "普通人"}
+		best = {"id": "fold", "title": "Closed Up", "para": "You packed up {shop}.", "identity": "Ordinary Joe"}
 	return best
 
 
 func _finish() -> void:
 	var best := _pick_ending()
 	ending = String(best.get("id", "fold"))
-	ending_title = String(best.get("title", "结局"))
+	ending_title = String(best.get("title", "Ending"))
 	ending_para = String(best.get("para", "")).replace("{shop}", shop_name)
 	ending_identity = String(best.get("identity", ""))
 	if ending_identity == "":
@@ -3593,24 +3593,24 @@ func _ending_matches(cond: Dictionary) -> bool:
 
 func _identity_by_style() -> String:
 	if commitments_done >= 2 and commitments_done > commitments_broken:
-		return "手艺人"
+		return "Craftsperson"
 	if commitments_broken >= 2 and commitments_broken >= commitments_done:
-		return "生意人"
-	return "普通人"
+		return "Business Mind"
+	return "Ordinary Joe"
 
 func _ending_conclusion(conclusion_id: String = "") -> String:
 	var eid := ending if conclusion_id == "" else conclusion_id
 	match eid:
 		"kept_by_street":
-			return "房租没交上，是街坊替你说了话。"
+			return "Rent unpaid — but the neighborhood spoke up for you."
 		"keep_promise":
-			return "你交上了房租，也被这条街记住了。"
+			return "You made the rent — and the street remembers you."
 		"shrewd":
-			return "房租交上了，可答应过的事没兑现，你只是个过客。"
+			return "Rent paid, but the promises slipped — you were just passing through."
 		"survive":
-			return "房租交上了，街坊还没真正认识你。"
+			return "Rent paid, but the neighborhood doesn't really know you yet."
 		_:
-			return "房租没交上，摊子收了。"
+			return "Rent unpaid — the cart is closed."
 
 ## 3 条因果链：第 X 天你做 A → 第 Y 天 B 发生 → 所以结局是 C。
 func _build_readback(conclusion_id: String = "") -> Array:
@@ -3624,14 +3624,14 @@ func _build_readback(conclusion_id: String = "") -> Array:
 		elif kind == "fulfill" or kind == "breach":
 			last_outcome = e
 	if not first_accept.is_empty():
-		out.append("第%d天：你答应%s——%s。" % [int(first_accept.get("day", 0)), first_accept.get("guest", ""), first_accept.get("label", "")])
+		out.append("Day %d: you promised %s — %s." % [int(first_accept.get("day", 0)), first_accept.get("guest", ""), first_accept.get("label", "")])
 	else:
-		out.append("第1天：「%s」开张，你先顾着把账算平，没答应街坊什么。" % shop_name)
+		out.append("Day 1: '%s' opened — you kept the books straight and promised nothing." % shop_name)
 	if not last_outcome.is_empty():
-		out.append("第%d天：%s" % [int(last_outcome.get("day", 0)), last_outcome.get("text", "")])
+		out.append("Day %d: %s" % [int(last_outcome.get("day", 0)), last_outcome.get("text", "")])
 	else:
-		out.append("第%d天：三天卖出 %d 份，毛利 %s。" % [day, run_sold, _signed(run_income - run_cost)])
-	out.append("所以：%s" % _ending_conclusion(conclusion_id))
+		out.append("Day %d: sold %d items over three days, gross %s." % [day, run_sold, _signed(run_income - run_cost)])
+	out.append("So: %s" % _ending_conclusion(conclusion_id))
 	return out
 
 func _street_axis() -> String:
@@ -3641,10 +3641,10 @@ func _street_axis() -> String:
 		var st := commitment_status(cid)
 		if st == "" or st == "declined":
 			continue
-		parts.append("%s %s" % [_guest_name(_guest_commitment(cid)), {"done": "记得你", "broken": "没等到", "accepted": "还在等"}.get(st, "")])
+		parts.append("%s %s" % [_guest_name(_guest_commitment(cid)), {"done": "remembers you", "broken": "Missed", "accepted": "waiting"}.get(st, "")])
 	if parts.is_empty():
-		parts.append("街坊还没记住你")
-	return "街：%s · 口碑 %.1f" % [" · ".join(parts), rep]
+		parts.append("The street has not remembered you yet")
+	return "Street: %s · rep %.1f" % [" · ".join(parts), rep]
 
 func sold_total_today() -> int:
 	return int(sold)
@@ -3659,7 +3659,7 @@ func _flash(text: String) -> void:
 		ui.show_toast(text)
 
 func _yuan(fen: int) -> String:
-	return "¥%.2f" % (float(fen) / 100.0)
+	return "$%.2f" % (float(fen) / 100.0)
 
 func _signed(fen: int) -> String:
 	return ("+" if fen >= 0 else "−") + _yuan(absi(fen))
@@ -3777,7 +3777,7 @@ func _service_key(k: int) -> void:
 		if urgent != "":
 			_start_steam(urgent)
 		elif _free_slot() < 0:
-			_flash("蒸笼都在蒸，稍等一格空出")
+			_flash("All warmers busy — wait for a free slot")
 
 # ---- Drawing -----------------------------------------------------------------------------
 
@@ -3792,13 +3792,24 @@ func _text(pos: Vector2, s: String, size: int, color: Color, align := HORIZONTAL
 	draw_string(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
 
 func _wrap(s: String, max_w: float, size: int) -> Array:
+	# 英文按词换行；单个词超宽或文本不含空格（中文）时退回逐字折行
 	var out := []
 	var cur := ""
-	for ch in s:
-		var test := cur + ch
+	var units: Array = s.split(" ", false) if s.find(" ") >= 0 else s.split("")
+	for k in range(units.size()):
+		var unit := String(units[k])
+		var piece := unit if cur == "" else (" " + unit if s.find(" ") >= 0 else unit)
+		var test := cur + piece
 		if font.get_string_size(test, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > max_w and cur != "":
 			out.append(cur)
-			cur = ch
+			cur = unit
+			# 超长单词再逐字拆
+			while font.get_string_size(cur, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > max_w and cur.length() > 1:
+				var cut := cur.length() - 1
+				while cut > 1 and font.get_string_size(cur.substr(0, cut), HORIZONTAL_ALIGNMENT_LEFT, -1, size).x > max_w:
+					cut -= 1
+				out.append(cur.substr(0, cut))
+				cur = cur.substr(cut)
 		else:
 			cur = test
 	if cur != "":
@@ -3997,10 +4008,10 @@ func _draw_packed() -> void:
 		draw_rect(box, Color("#D8792A"), false, 2.0)
 	else:
 		draw_rect(box, Color(0.95, 0.91, 0.82, 0.35))
-	var label := "打包 %d" % total
+	var label := "To-go %d" % total
 	var text := label
 	if total > 0:
-		var full := label + "（" + _packed_detail() + "）"
+		var full := label + " (" + _packed_detail() + ")"
 		if font.get_string_size(full, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x <= box.size.x - 12.0:
 			text = full
 	var col := C_INK if total > 0 else Color(0.93, 0.9, 0.83, 0.55)
@@ -4048,7 +4059,7 @@ func _draw_customers() -> void:
 			var tex = _icon(lid)
 			if tex != null:
 				draw_texture_rect(tex, Rect2(x - 44, ly, 16, 16), false)
-			_text(Vector2(x - 24, ly + 14), "%s×%d" % [_item_name(lid), int(lines[li]["n"])], 16, C_INK)
+			_text(Vector2(x - 24, ly + 14), "%s×%d" % [_item_short(lid), int(lines[li]["n"])], 16, C_INK)
 		var p := clampf(float(c["patience"]) / float(c["max_patience"]), 0.0, 1.0)
 		var by := gy + 4.0
 		draw_rect(Rect2(x - 40, by, 80, 7), Color("#1a2432"))
@@ -4128,7 +4139,7 @@ func _draw_ending() -> void:
 		_text(Vector2(160, y), line, 20, C_INK)
 		y += 28.0
 	y += 14.0
-	_text(Vector2(160, y), "回读", 20, C_SEAL)
+	_text(Vector2(160, y), "Readback", 20, C_SEAL)
 	y += 34.0
 	for chain in ending_readback:
 		for line in _wrap(String(chain), width, 18):
@@ -4136,26 +4147,26 @@ func _draw_ending() -> void:
 			y += 26.0
 		y += 2.0
 	var axis_y := card.position.y + card.size.y - 118.0
-	_text(Vector2(160, axis_y), "账：毛利 %s · 房租%s" % [_signed(run_income - run_cost), "已交" if rent_paid else "没交"], 20, C_INK)
+	_text(Vector2(160, axis_y), "Books: gross %s · rent %s" % [_signed(run_income - run_cost), "paid" if rent_paid else "unpaid"], 20, C_INK)
 	_text(Vector2(160, axis_y + 34), _street_axis(), 20, C_INK)
-	_text(Vector2(160, axis_y + 68), "自己：%s" % ending_identity, 20, C_INK)
-	_text(Vector2(vp.x / 2.0, card.position.y + card.size.y - 24), "R 或回车：重开", 22, C_SEAL, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(160, axis_y + 68), "You: %s" % ending_identity, 20, C_INK)
+	_text(Vector2(vp.x / 2.0, card.position.y + card.size.y - 24), "R or Enter: Restart", 22, C_SEAL, HORIZONTAL_ALIGNMENT_CENTER)
 
 func _draw_title() -> void:
 	_draw_street(false)
 	draw_rect(Rect2(Vector2.ZERO, get_viewport_rect().size), Color(0.04, 0.07, 0.11, 0.55))
-	_text(Vector2(640, 240), "早点", 104, C_PAPER, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(640, 240), "Early Bird", 104, C_PAPER, HORIZONTAL_ALIGNMENT_CENTER)
 	if has_levels():
-		_text(Vector2(640, 320), "第一章 · %s" % chapter_title, 28, Color("#d6dfe9"), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(Vector2(640, 320), "Chapter 1 · %s" % chapter_title, 28, Color("#d6dfe9"), HORIZONTAL_ALIGNMENT_CENTER)
 		_text(Vector2(640, 420), _title_continue_text(), 26, C_PAPER, HORIZONTAL_ALIGNMENT_CENTER)
-		_text(Vector2(640, 480), "Enter 老街账目单 · 已通 %d/%d 关 · 印章 %d/%d" % [
+		_text(Vector2(640, 480), "Enter Main Street Ledger · %d/%d cleared · %d/%d stamps" % [
 			_cleared_count(), level_order.size(), _total_stamps(), level_order.size() * 3],
 			18, Color("#b8c4d0"), HORIZONTAL_ALIGNMENT_CENTER)
-		_text(Vector2(640, 520), "↑↓ 选关 · Enter 开张 · M 静音", 18, Color("#b8c4d0"), HORIZONTAL_ALIGNMENT_CENTER)
+		_text(Vector2(640, 520), "↑↓ Select · Enter Open · M Mute", 18, Color("#b8c4d0"), HORIZONTAL_ALIGNMENT_CENTER)
 		return
-	_text(Vector2(640, 320), "早餐店 · 三天", 28, Color("#d6dfe9"), HORIZONTAL_ALIGNMENT_CENTER)
-	_text(Vector2(640, 420), "Enter 开始", 26, C_PAPER, HORIZONTAL_ALIGNMENT_CENTER)
-	_text(Vector2(640, 480), "↑↓ 选行 · ←→ 调整 · 空格 开门 · M 静音", 18, Color("#b8c4d0"), HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(640, 320), "Breakfast Cart · Three Days", 28, Color("#d6dfe9"), HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(640, 420), "Enter to Start", 26, C_PAPER, HORIZONTAL_ALIGNMENT_CENTER)
+	_text(Vector2(640, 480), "↑↓ Row · ←→ Adjust · Space Open · M Mute", 18, Color("#b8c4d0"), HORIZONTAL_ALIGNMENT_CENTER)
 	var key_hint: Array = []
 	for id in _orderable_items():
 		var it := _item(id)
@@ -4165,9 +4176,9 @@ func _draw_title() -> void:
 
 func _title_continue_text() -> String:
 	if current_level_id == "" or not level_by_id.has(current_level_id):
-		return "Enter 开始经营"
+		return "Enter to Start"
 	var cfg: Dictionary = level_by_id[current_level_id]
 	if _cleared_count() == 0:
-		return "Enter 开始第一关（%s %s）" % [current_level_id, String(cfg.get("title", ""))]
-	return "Enter 继续经营（%s %s）" % [current_level_id, String(cfg.get("title", ""))]
+		return "Enter to start Level 1 (%s %s)" % [current_level_id, String(cfg.get("title", ""))]
+	return "Enter to continue (%s %s)" % [current_level_id, String(cfg.get("title", ""))]
 

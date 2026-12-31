@@ -39,10 +39,10 @@ func load_state(path: String, rep_start: float) -> Dictionary:
 	var text := FileAccess.get_file_as_string(path)
 	var parsed = JSON.parse_string(text)
 	if not (parsed is Dictionary):
-		push_warning("[save] 存档损坏，回退新档：%s" % path)
+		push_warning("[save] save corrupted, starting fresh: %s" % path)
 		return state
 	if int(parsed.get("save_version", -1)) != SAVE_VERSION:
-		push_warning("[save] 存档版本 %s 不受支持，回退新档：%s" % [
+		push_warning("[save] unsupported save version %s, starting fresh: %s" % [
 			str(parsed.get("save_version", "?")), path])
 		return state
 	state["updated_at"] = String(parsed.get("updated_at", ""))
@@ -87,7 +87,7 @@ func save_state(path: String, state: Dictionary) -> int:
 	var err := DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp),
 		ProjectSettings.globalize_path(path))
 	if err != OK:
-		push_warning("[save] 改名失败 %s（错误 %d）" % [path, err])
+		push_warning("[save] rename failed %s (error %d)" % [path, err])
 		return err
 	return OK
 
