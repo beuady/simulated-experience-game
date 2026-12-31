@@ -18,6 +18,7 @@ extends Node2D
 ##                     同一「状态 + 存档/content/balance 哈希 + commit」只渲染一次，命中直接复用
 ##   --winsize=WxH     窗口尺寸
 ##   --level=<id>      直接开始某一关（1-1/1-2/1-3），走 v3 关卡模式
+##   --render=hd2d|2d  渲染模式：hd2d（默认）Blender 3D 街景 + HD-2D 界面皮肤；2d 回退旧平面像素绘制
 ##   --legacy          忽略 content.json 的 chapters，回退旧版 3 天单局
 ##   --save=<path>     覆盖存档路径（默认 user://zaodian_save.json）
 ##   --demo-progress   截图/调试：伪造 1-1、1-2 已通关的进度（不写盘）
@@ -62,6 +63,8 @@ var balance: Dictionary = {}
 var font: SystemFont
 var rng := RandomNumberGenerator.new()
 var ui: GameUI
+var stage: Stage3D = null      # HD-2D 3D 街景舞台；--render=2d 时为 null（回退旧 2D 绘制）
+var render_mode := "hd2d"      # hd2d（默认，Blender 3D 街景）/ 2d（旧平面像素绘制）
 var music: AudioStreamPlayer
 var sfx_players: Array[AudioStreamPlayer] = []
 var sfx_streams: Dictionary = {}
@@ -301,6 +304,7 @@ func _ready() -> void:
 	if ui_rects_flag:
 		_dump_ui_state(dump_state_path if dump_state_path != "" else "user://ui_rects.json")
 		return
+	_init_stage()
 	if shot_path != "":
 		_prepare_shot_state()
 		_capture_shot()
@@ -341,6 +345,8 @@ func _apply_launch_args(args: PackedStringArray) -> void:
 			legacy_mode = true
 		elif a == "--demo-progress":
 			demo_progress = true
+		elif a.begins_with("--render="):
+			render_mode = a.substr(9).strip_edges()
 	if save_path == "":
 		save_path = "user://zaodian_save.json"
 	if balance_path == "":
@@ -1030,8 +1036,9 @@ func _build_shot_cache(args: PackedStringArray) -> void:
 	var bsha := _file_sha(balance_path)
 	var csha := _file_sha(content_path)
 	var ssha := _file_sha(save_path)
-	var fingerprint := "%s|%s|%s|%s|%s|%dx%d" % [
-		shot_state_key, commit, bsha, csha, ssha, shot_size.x, shot_size.y]
+	var asha := _file_sha256("res://assets/3d/street.glb") + _file_sha256("res://assets/3d/chars.glb")
+	var fingerprint := "%s|%s|%s|%s|%s|%s|%dx%d" % [
+		shot_state_key, commit, bsha, csha, ssha, asha, shot_size.x, shot_size.y]
 	shot_cache = {
 		"key": fingerprint.sha256_text(),
 		"fingerprint": fingerprint,
@@ -1073,6 +1080,17 @@ func _file_sha(path: String) -> String:
 	if not FileAccess.file_exists(p):
 		return "missing"
 	return FileAccess.get_file_as_string(p).sha256_text()
+
+
+## 二进制文件（.glb）的 SHA-256：截图缓存指纹用，3D 资产变了旧图就作废。
+func _file_sha256(path: String) -> String:
+	var p := _resolve_asset_path(path)
+	if not FileAccess.file_exists(p):
+		return "missing"
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(FileAccess.get_file_as_bytes(p))
+	return ctx.finish().hex_encode()
 
 
 ## 命中：把缓存 PNG 拷到目标路径并返回 true；未命中或不可用返回 false。
@@ -1222,6 +1240,7 @@ func _state_dict() -> Dictionary:
 		}
 	var data := {
 		"phase": _phase_name(),
+		"render": render_mode,
 		"day": int(day),
 		"days_total": int(days_total()),
 		"event": {
@@ -1355,10 +1374,10 @@ func _force_shot_window() -> void:
 	win.size = shot_size * factor
 
 func _prepare_shot_state() -> void:
-	# 截图给营业界面一点确定性铺垫：固定推进 4.3 秒（gap=2.0 时会有 2 位客人）。
+	# 截图给营业界面一点确定性铺垫：固定推进 4.6 秒（gap=2.0 时会有 3 位客人，含第 3 位街坊）。
 	if phase != Phase.SERVICE:
 		return
-	for i in range(43):
+	for i in range(46):
 		if phase != Phase.SERVICE:
 			break
 		_service_update(0.1)
@@ -1396,6 +1415,8 @@ func _capture_shot() -> void:
 	if dir != "":
 		DirAccess.make_dir_recursive_absolute(dir)
 	var err := img.save_png(shot_path)
+	if stage != null and is_instance_valid(stage) and stage.ok:
+		stage.shutdown()
 	if err == OK:
 		print("[shot] %s %dx%d（窗口 %s）" % [shot_path, img.get_width(), img.get_height(), get_window().size])
 		_shot_cache_store(shot_path, String(shot_cache.get("key", "")))
@@ -1407,6 +1428,46 @@ func _capture_shot() -> void:
 func _sync_ui() -> void:
 	if ui:
 		ui.refresh()
+
+
+# ---- HD-2D 3D 街景舞台（src/stage_3d.gd） ------------------------------------------------
+
+## 建立 3D 街景舞台。缺资源或 --render=2d 时保持 stage == null，_draw_street 回退旧 2D 绘制。
+func _init_stage() -> void:
+	if render_mode != "hd2d":
+		return
+	if not ResourceLoader.exists("res://assets/3d/street.glb") or not ResourceLoader.exists("res://assets/3d/chars.glb"):
+		push_warning("[stage3d] 缺少 assets/3d/street.glb 或 chars.glb，回退 2D 绘制。")
+		return
+	var st := Stage3D.new()
+	st.name = "Stage3D"
+	add_child(st)
+	if not st.setup():
+		st.queue_free()
+		return
+	stage = st
+
+
+func _sync_stage() -> void:
+	if stage == null:
+		return
+	var slots: Array = []
+	for sl in steamer_slots:
+		slots.append({
+			"state": String(sl.get("state", "empty")),
+			"t_left": float(sl.get("t_left", 0.0)),
+			"t_total": float(sl.get("t_total", 1.0)),
+		})
+	stage.sync({
+		"weather": weather,
+		"windows_lit": windows_lit,
+		"slots": slots,
+		"queue": queue,
+		"serving": phase == Phase.SERVICE,
+		"packed_total": _packed_total(),
+		"t": t,
+		"shop_name": shop_name,
+	})
 
 func _start_music() -> void:
 	var stream := ResourceLoader.load("res://assets/audio/morning_loop.wav", "", ResourceLoader.CACHE_MODE_IGNORE) as AudioStreamWAV
@@ -1423,6 +1484,8 @@ func _start_music() -> void:
 	music.play()
 
 func _exit_tree() -> void:
+	if stage != null and is_instance_valid(stage) and stage.ok:
+		stage.shutdown()
 	if music != null:
 		music.stop()
 		music.stream = null
@@ -2906,6 +2969,7 @@ func _process(delta: float) -> void:
 	# 避免多等一两帧导致耐心条/队列随帧率漂移（只影响截图，不影响正常游玩）。
 	if phase == Phase.SERVICE and choice.is_empty() and not portrait and shot_path == "":
 		_service_update(scaled)
+	_sync_stage()
 	queue_redraw()
 
 func _service_update(delta: float) -> void:
@@ -3761,6 +3825,20 @@ func _draw() -> void:
 			_draw_street(true)
 
 func _draw_street(dim: bool) -> void:
+	if stage != null:
+		# HD-2D：3D 街景铺在 840×720 的世界区（右侧 440 被账本压住）
+		var tex := stage.get_texture()
+		draw_texture_rect(tex, Rect2(0, 0, Stage3D.WORLD_W, H), false)
+		# 标题 / 对账卡这类没有账本遮挡的画面：把右侧 440 用镜像街景补齐，避免一条空白灰带
+		var extra := W - Stage3D.WORLD_W
+		draw_set_transform(Vector2(2.0 * Stage3D.WORLD_W, 0.0), 0.0, Vector2(-1.0, 1.0))
+		draw_texture_rect_region(tex, Rect2(Stage3D.WORLD_W - extra, 0, extra, H), Rect2(Stage3D.WORLD_W - extra, 0, extra, H))
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		if weather == "rain":
+			_draw_rain(W)
+		if dim:
+			draw_rect(Rect2(0, 0, W, H), Color(0.04, 0.07, 0.11, 0.22))
+		return
 	var vw := get_viewport_rect().size.x
 	_draw_sky(vw, 440.0)
 	var blds := [[0, 184, 144], [144, 244, 112], [256, 144, 172], [428, 284, 124], [552, 208, 148], [700, 264, 116]]
@@ -3933,8 +4011,16 @@ func _draw_customers() -> void:
 		var c: Dictionary = queue[ci]
 		var x := 520.0 + ci * 128.0
 		var gy := 600.0
-		var hop := clampf(float(c.get("hop", 0.0)) / 0.18, 0.0, 1.0)
-		_draw_person(x, gy - hop * 6.0, c)
+		var sprite_h := 64.0
+		if stage != null:
+			# 人物本体由 3D 舞台画；2D 只画气泡、名字、耐心条，锚点取 3D 人物脚底的投影
+			var anchor: Vector2 = stage.customer_anchor(ci)
+			x = anchor.x
+			gy = anchor.y
+			sprite_h = float(stage.customer_height[ci])
+		else:
+			var hop := clampf(float(c.get("hop", 0.0)) / 0.18, 0.0, 1.0)
+			_draw_person(x, gy - hop * 6.0, c)
 		_text(Vector2(x, gy + 34), c["name"], 18, C_HUD, HORIZONTAL_ALIGNMENT_CENTER)
 		var order: Dictionary = c["order"]
 		var serv: Dictionary = c["served"]
@@ -3944,7 +4030,7 @@ func _draw_customers() -> void:
 			if need > 0:
 				lines.append({"id": String(id), "n": need})
 		var bh := 12 + lines.size() * 26
-		var top := gy - 112.0 - bh
+		var top := gy - sprite_h - 16.0 - bh
 		draw_rect(Rect2(x - 70, top, 140, bh), C_CREAM)
 		draw_rect(Rect2(x - 70, top, 140, bh), C_INK, false, 1.0)
 		# 尾巴指向人物
@@ -3964,15 +4050,19 @@ func _draw_customers() -> void:
 				draw_texture_rect(tex, Rect2(x - 44, ly, 16, 16), false)
 			_text(Vector2(x - 24, ly + 14), "%s×%d" % [_item_name(lid), int(lines[li]["n"])], 16, C_INK)
 		var p := clampf(float(c["patience"]) / float(c["max_patience"]), 0.0, 1.0)
-		draw_rect(Rect2(x - 40, 604, 80, 7), Color("#1a2432"))
+		var by := gy + 4.0
+		draw_rect(Rect2(x - 40, by, 80, 7), Color("#1a2432"))
 		var pc := Color("#5fbf88") if p > 0.5 else (Color("#e0b23a") if p > 0.25 else Color("#c8483a"))
-		draw_rect(Rect2(x - 40, 604, 80 * p, 7), pc)
-		draw_rect(Rect2(x - 40, 604, 80, 7), Color(0, 0, 0, 0.45), false, 1.0)
+		draw_rect(Rect2(x - 40, by, 80 * p, 7), pc)
+		draw_rect(Rect2(x - 40, by, 80, 7), Color(0, 0, 0, 0.45), false, 1.0)
 	for f in floaters:
 		var k := clampf(float(f["t"]) / 0.7, 0.0, 1.0)
 		var col: Color = f["color"]
 		col.a = 1.0 - k
-		_text(Vector2(f["pos"].x, f["pos"].y - 26.0 * k), String(f["text"]), 20, col, HORIZONTAL_ALIGNMENT_CENTER)
+		var fp: Vector2 = f["pos"]
+		if stage != null:
+			fp = stage.float_point
+		_text(Vector2(fp.x, fp.y - 26.0 * k), String(f["text"]), 20, col, HORIZONTAL_ALIGNMENT_CENTER)
 
 func _draw_person(x: float, gy: float, c: Dictionary) -> void:
 	var kind := String(c.get("kind", ""))

@@ -45,59 +45,79 @@ static func build(body_font: Font, pixel_font: Font) -> Theme:
 	t.set_color(&"font_color", F_TITLE, Palette.INK)
 	t.set_color(&"font_color", F_PIXEL, Palette.INK)
 
-	# Paper panel: 6px left edge, no radius, no shadow.
+	# Paper panel：HD-2D 皮肤 = Blender 像素贴图九宫格（左侧 6px 书脊装订线）；缺图回退平面纸。
 	t.set_type_variation(&"Paper", &"PanelContainer")
-	var paper := _flat(Palette.PAPER)
-	paper.border_width_left = 6
-	paper.border_color = Palette.PAPER_EDGE
-	t.set_stylebox(&"panel", &"Paper", paper)
+	var paper_skin := skin_tex("paper_panel", [12, 10, 10, 10], [0, 0, 0, 0])
+	if paper_skin != null:
+		t.set_stylebox(&"panel", &"Paper", paper_skin)
+	else:
+		var paper := _flat(Palette.PAPER)
+		paper.border_width_left = 6
+		paper.border_color = Palette.PAPER_EDGE
+		t.set_stylebox(&"panel", &"Paper", paper)
 
-	# Card: 2px ink border, 2px radius.
+	# Card：HD-2D 皮肤 = 卡纸（2px 墨线边 + 右下折角），内容边距保持 0 不动布局。
 	t.set_type_variation(&"Card", &"PanelContainer")
-	var card := _flat(Palette.PAPER)
-	card.set_border_width_all(2)
-	card.border_color = Palette.INK_30
-	card.set_corner_radius_all(2)
-	card.set_content_margin_all(0)
-	t.set_stylebox(&"panel", &"Card", card)
+	var card_skin := skin_tex("card_panel", [8, 8, 8, 8], [0, 0, 0, 0])
+	if card_skin != null:
+		t.set_stylebox(&"panel", &"Card", card_skin)
+	else:
+		var card := _flat(Palette.PAPER)
+		card.set_border_width_all(2)
+		card.border_color = Palette.INK_30
+		card.set_corner_radius_all(2)
+		card.set_content_margin_all(0)
+		t.set_stylebox(&"panel", &"Card", card)
 
-	# Ticket: bonus goal, left seal bar.
+	# Ticket：HD-2D 皮肤 = 米黄券纸 + 左侧朱红印条；内容边距仍为 8。
 	t.set_type_variation(&"Ticket", &"PanelContainer")
-	var ticket := _flat(Palette.PAPER_ALT)
-	ticket.border_width_left = 4
-	ticket.border_width_top = 1
-	ticket.border_width_bottom = 1
-	ticket.border_width_right = 1
-	ticket.border_color = Palette.SEAL
-	ticket.set_content_margin_all(8)
-	t.set_stylebox(&"panel", &"Ticket", ticket)
+	var ticket_skin := skin_tex("ticket_panel", [6, 4, 4, 4], [8, 8, 8, 8])
+	if ticket_skin != null:
+		t.set_stylebox(&"panel", &"Ticket", ticket_skin)
+	else:
+		var ticket := _flat(Palette.PAPER_ALT)
+		ticket.border_width_left = 4
+		ticket.border_width_top = 1
+		ticket.border_width_bottom = 1
+		ticket.border_width_right = 1
+		ticket.border_color = Palette.SEAL
+		ticket.set_content_margin_all(8)
+		t.set_stylebox(&"panel", &"Ticket", ticket)
 
-	# Chip: speaker name in the choice dialog.
+	# Chip：HD-2D 皮肤 = 小纸签（选择框里的说话人名牌）。
 	t.set_type_variation(&"Chip", &"PanelContainer")
-	var chip := _flat(Palette.PAPER_ALT)
-	chip.set_corner_radius_all(2)
-	chip.set_content_margin_all(0)
-	chip.content_margin_left = 8
-	chip.content_margin_right = 8
-	chip.content_margin_top = 2
-	chip.content_margin_bottom = 2
-	t.set_stylebox(&"panel", &"Chip", chip)
+	var chip_skin := skin_tex("chip_panel", [4, 4, 4, 4], [8, 2, 8, 2])
+	if chip_skin != null:
+		t.set_stylebox(&"panel", &"Chip", chip_skin)
+	else:
+		var chip := _flat(Palette.PAPER_ALT)
+		chip.set_corner_radius_all(2)
+		chip.set_content_margin_all(0)
+		chip.content_margin_left = 8
+		chip.content_margin_right = 8
+		chip.content_margin_top = 2
+		chip.content_margin_bottom = 2
+		t.set_stylebox(&"panel", &"Chip", chip)
 
-	# Toast.
+	# Toast：HD-2D 皮肤 = 深色墨条提示（左侧一点朱红记号）。
 	t.set_type_variation(&"Toast", &"PanelContainer")
-	var toast := _flat(Color(0.047, 0.071, 0.102, 0.78))
-	toast.set_corner_radius_all(2)
-	toast.content_margin_left = 16
-	toast.content_margin_right = 16
-	toast.content_margin_top = 10
-	toast.content_margin_bottom = 10
-	t.set_stylebox(&"panel", &"Toast", toast)
+	var toast_skin := skin_tex("toast_panel", [6, 6, 6, 6], [16, 10, 16, 10])
+	if toast_skin != null:
+		t.set_stylebox(&"panel", &"Toast", toast_skin)
+	else:
+		var toast := _flat(Color(0.047, 0.071, 0.102, 0.78))
+		toast.set_corner_radius_all(2)
+		toast.content_margin_left = 16
+		toast.content_margin_right = 16
+		toast.content_margin_top = 10
+		toast.content_margin_bottom = 10
+		t.set_stylebox(&"panel", &"Toast", toast)
 
-	_button_type(t, &"Primary", Palette.SEAL_DEEP, Palette.CREAM, true)
-	_button_type(t, &"Secondary", Palette.PAPER_ALT, Palette.INK, false, Palette.INK_45)
-	_button_type(t, &"KeyCap", Palette.KEYCAP_BG, Palette.CREAM, false, Palette.KEYCAP_EDGE)
+	_button_type(t, &"Primary", Palette.SEAL_DEEP, Palette.CREAM, true, Color.TRANSPARENT, "btn_primary")
+	_button_type(t, &"Secondary", Palette.PAPER_ALT, Palette.INK, false, Palette.INK_45, "btn_secondary")
+	_button_type(t, &"KeyCap", Palette.KEYCAP_BG, Palette.CREAM, false, Palette.KEYCAP_EDGE, "btn_keycap")
 	# Compact: 账本里的加减键与承诺选项，内容边距更小，一行能塞下 5 品项。
-	for pair in [[&"Compact", Palette.PAPER_ALT, Palette.INK, false], [&"CompactPrimary", Palette.SEAL_DEEP, Palette.CREAM, true]]:
+	for pair in [[&"Compact", Palette.PAPER_ALT, Palette.INK, false, "btn_secondary"], [&"CompactPrimary", Palette.SEAL_DEEP, Palette.CREAM, true, "btn_primary"]]:
 		_button_type(t, pair[0], pair[1], pair[2], pair[3], Palette.INK_45 if not pair[3] else Color.TRANSPARENT)
 		for sname in [&"normal", &"hover", &"pressed", &"disabled", &"focus"]:
 			var sb := t.get_stylebox(sname, pair[0]) as StyleBoxFlat
@@ -105,6 +125,7 @@ static func build(body_font: Font, pixel_font: Font) -> Theme:
 				sb.set_content_margin_all(2)
 				sb.content_margin_left = 4
 				sb.content_margin_right = 4
+		_apply_button_skin(t, pair[0], pair[4], [4, 2, 4, 2])
 		t.set_font_size(&"font_size", pair[0], 16)
 
 	# CommitSel: 今日承诺的选中态——纸底 + 朱红左竖条，把实底红留给唯一的主动作（开门）。
@@ -117,18 +138,29 @@ static func build(body_font: Font, pixel_font: Font) -> Theme:
 			sb2.content_margin_right = 6
 			sb2.border_width_left = 3
 			sb2.border_color = Palette.SEAL
+	_apply_button_skin(t, &"CommitSel", "btn_commit", [8, 2, 6, 2])
 	t.set_font_size(&"font_size", &"CommitSel", 16)
 
-	var bar_bg := _flat(Palette.PAPER_ALT)
-	var bar_fill := _flat(Palette.SEAL)
-	t.set_stylebox(&"background", &"ProgressBar", bar_bg)
-	t.set_stylebox(&"fill", &"ProgressBar", bar_fill)
+	var bar_bg_skin := skin_tex("bar_bg", [2, 2, 2, 2], [0, 0, 0, 0])
+	var bar_fill_skin := skin_tex("bar_fill", [2, 2, 2, 2], [0, 0, 0, 0])
+	if bar_bg_skin != null and bar_fill_skin != null:
+		t.set_stylebox(&"background", &"ProgressBar", bar_bg_skin)
+		t.set_stylebox(&"fill", &"ProgressBar", bar_fill_skin)
+	else:
+		var bar_bg := _flat(Palette.PAPER_ALT)
+		var bar_fill := _flat(Palette.SEAL)
+		t.set_stylebox(&"background", &"ProgressBar", bar_bg)
+		t.set_stylebox(&"fill", &"ProgressBar", bar_fill)
 	t.set_constant(&"separation", &"ProgressBar", 0)
 
-	var line := StyleBoxLine.new()
-	line.thickness = 2
-	line.color = Palette.RULE
-	t.set_stylebox(&"separator", &"HSeparator", line)
+	var line_skin := skin_tex("rule", [4, 1, 4, 1], [0, 0, 0, 0])
+	if line_skin != null:
+		t.set_stylebox(&"separator", &"HSeparator", line_skin)
+	else:
+		var line := StyleBoxLine.new()
+		line.thickness = 2
+		line.color = Palette.RULE
+		t.set_stylebox(&"separator", &"HSeparator", line)
 	t.set_constant(&"separation", &"HSeparator", 0)
 
 	return t
@@ -139,7 +171,7 @@ static func _label_type(t: Theme, name: StringName, font: Font, size: int) -> vo
 	t.set_font_size(&"font_size", name, size)
 	t.set_color(&"font_color", name, Palette.INK)
 
-static func _button_type(t: Theme, name: StringName, bg: Color, fg: Color, primary: bool, edge := Color.TRANSPARENT) -> void:
+static func _button_type(t: Theme, name: StringName, bg: Color, fg: Color, primary: bool, edge := Color.TRANSPARENT, skin := "") -> void:
 	t.set_type_variation(name, &"Button")
 	var normal := _flat(bg)
 	normal.set_corner_radius_all(2)
@@ -164,6 +196,8 @@ static func _button_type(t: Theme, name: StringName, bg: Color, fg: Color, prima
 	t.set_stylebox(&"pressed", name, pressed)
 	t.set_stylebox(&"disabled", name, disabled)
 	t.set_stylebox(&"focus", name, focus)
+	if skin != "":
+		_apply_button_skin(t, name, skin, [8, 8, 8, 8])
 	t.set_color(&"font_color", name, fg)
 	t.set_color(&"font_hover_color", name, fg)
 	t.set_color(&"font_pressed_color", name, fg)
@@ -171,6 +205,66 @@ static func _button_type(t: Theme, name: StringName, bg: Color, fg: Color, prima
 	t.set_color(&"font_disabled_color", name, Color(fg.r, fg.g, fg.b, 0.55))
 	t.set_font(&"font", name, t.default_font)
 	t.set_font_size(&"font_size", name, 20)
+
+## ---- HD-2D 界面皮肤（assets/ui/hd2d/*.png，由 tools/blender/build_ui.py 生成） ----------------
+
+const SKIN_DIR := "res://assets/ui/hd2d/"
+
+## 全局开关：--render=2d 时 game_ui 会关掉皮肤，连同 3D 街景一起回到旧平面像素画面。
+static var skin_enabled := true
+
+## 把 Blender 产出的像素图包成九宫格 StyleBoxTexture；缺图返回 null（调用方回退 StyleBoxFlat）。
+## margins = [左, 上, 右, 下] 九宫格切片宽度；content = 同顺序的内容边距（缺省 0）。
+static func skin_tex(name: String, margins: Array, content: Array = [], modulate := Color.WHITE) -> StyleBoxTexture:
+	if not skin_enabled:
+		return null
+	var path := SKIN_DIR + name + ".png"
+	if not ResourceLoader.exists(path):
+		return null
+	var tex := load(path) as Texture2D
+	if tex == null:
+		return null
+	var sb := StyleBoxTexture.new()
+	sb.texture = tex
+	sb.texture_margin_left = float(margins[0])
+	sb.texture_margin_top = float(margins[1])
+	sb.texture_margin_right = float(margins[2])
+	sb.texture_margin_bottom = float(margins[3])
+	sb.content_margin_left = float(content[0]) if content.size() == 4 else 0.0
+	sb.content_margin_top = float(content[1]) if content.size() == 4 else 0.0
+	sb.content_margin_right = float(content[2]) if content.size() == 4 else 0.0
+	sb.content_margin_bottom = float(content[3]) if content.size() == 4 else 0.0
+	sb.modulate_color = modulate
+	# 平铺而不是拉伸：像素纸纹 / 噪点保持 1:1 密度，不被拉成大色块
+	sb.axis_stretch_horizontal = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
+	sb.axis_stretch_vertical = StyleBoxTexture.AXIS_STRETCH_MODE_TILE
+	return sb
+
+## 按现有 StyleBoxFlat 的内容边距做一块皮肤（保证布局尺寸与原平面样式一致）。
+static func skin_like(flat: StyleBox, tex_name: String, margins: Array, modulate := Color.WHITE) -> StyleBoxTexture:
+	var content := [
+		maxf(0.0, flat.get_content_margin(SIDE_LEFT)),
+		maxf(0.0, flat.get_content_margin(SIDE_TOP)),
+		maxf(0.0, flat.get_content_margin(SIDE_RIGHT)),
+		maxf(0.0, flat.get_content_margin(SIDE_BOTTOM)),
+	]
+	return skin_tex(tex_name, margins, content, modulate)
+
+static func _apply_button_skin(t: Theme, name: StringName, prefix: String, content: Array) -> bool:
+	var n := skin_tex(prefix + "_normal", [8, 8, 8, 8], content)
+	if n == null:
+		return false
+	t.set_stylebox(&"normal", name, n)
+	var h := skin_tex(prefix + "_hover", [8, 8, 8, 8], content)
+	if h != null:
+		t.set_stylebox(&"hover", name, h)
+	var p := skin_tex(prefix + "_pressed", [8, 8, 8, 8], content)
+	if p != null:
+		t.set_stylebox(&"pressed", name, p)
+	var d := skin_tex(prefix + "_normal", [8, 8, 8, 8], content, Color(1.0, 1.0, 1.0, 0.42))
+	if d != null:
+		t.set_stylebox(&"disabled", name, d)
+	return true
 
 static func _flat(bg: Color) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()

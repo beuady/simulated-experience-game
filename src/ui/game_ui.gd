@@ -45,6 +45,7 @@ var _prep_day := -1
 
 var root: Control
 var hud: VBoxContainer
+var hud_slip: PanelContainer
 var hud_money: Label
 var hud_day: Label
 var ui_tex: Dictionary = {}
@@ -133,12 +134,12 @@ var choice_buttons: Array = []
 
 var portrait: Control
 
-var tile_style: StyleBoxFlat
-var tile_style_low: StyleBoxFlat
-var stamp_style: StyleBoxFlat
-var card_style: StyleBoxFlat
-var level_sel_style: StyleBoxFlat
-var level_locked_style: StyleBoxFlat
+var tile_style: StyleBox
+var tile_style_low: StyleBox
+var stamp_style: StyleBox
+var card_style: StyleBox
+var level_sel_style: StyleBox
+var level_locked_style: StyleBox
 
 # ---- 关卡选择（v3 M1 精简列表） ------------------------------------------------------------
 var level_select: Control
@@ -170,14 +171,15 @@ var level_end_ending: Label
 var le_btn_next: Button
 var le_btn_retry: Button
 var le_btn_select: Button
-var level_stamp_on: StyleBoxFlat
-var level_stamp_off: StyleBoxFlat
+var level_stamp_on: StyleBox
+var level_stamp_off: StyleBox
 
 func build(owner_node: Node) -> void:
 	main = owner_node
 	layer = 10
 	var body := _load_font("res://assets/fonts/NotoSansSC-Subset.ttf", true)
 	var pixel := _load_font("res://assets/fonts/FusionPixel12.woff2", false)
+	ZaodianTheme.skin_enabled = main == null or String(main.render_mode) != "2d"
 	theme = ZaodianTheme.build(body, pixel)
 	tile_style = _flat(Palette.PAPER_ALT, 8)
 	tile_style_low = _flat(Palette.PAPER_ALT.darkened(0.06), 8)
@@ -210,6 +212,7 @@ func build(owner_node: Node) -> void:
 	level_stamp_off.set_border_width_all(2)
 	level_stamp_off.border_color = Palette.INK_30
 	level_stamp_off.set_corner_radius_all(2)
+	_apply_hd2d_skin()
 
 	for n in ["event.rain", "event.newstall", "event.cold", "weather.sun", "weather.rain", "weather.cold", "weather.hot"]:
 		if not ui_tex.has(n):
@@ -228,6 +231,29 @@ func build(owner_node: Node) -> void:
 
 func _process(_delta: float) -> void:
 	_sync_scale(false)
+
+## HD-2D 界面皮肤：用 Blender 生成的九宫格像素图（assets/ui/hd2d）替换平面样式；
+## 内容边距拷贝自原 StyleBoxFlat，保证布局与旧版一致。缺图时保持原样式不变。
+func _apply_hd2d_skin() -> void:
+	var tile_tex := ZaodianTheme.skin_like(tile_style, "tile", [6, 6, 6, 6])
+	if tile_tex != null:
+		var low_tex := ZaodianTheme.skin_like(tile_style_low, "tile", [6, 6, 6, 6], Color(0.92, 0.90, 0.86))
+		tile_style = tile_tex
+		tile_style_low = low_tex if low_tex != null else tile_tex
+	var pairs := [
+		["stamp_style", "stamp_on", [9, 9, 9, 9]],
+		["card_style", "level_card", [8, 8, 8, 8]],
+		["level_sel_style", "level_sel", [8, 8, 8, 8]],
+		["level_locked_style", "level_locked", [8, 8, 8, 8]],
+		["level_stamp_on", "level_stamp_on", [8, 8, 8, 8]],
+		["level_stamp_off", "stamp_off", [6, 6, 6, 6]],
+	]
+	for pr in pairs:
+		var cur: StyleBox = get(pr[0])
+		var sk := ZaodianTheme.skin_like(cur, pr[1], pr[2])
+		if sk != null:
+			set(pr[0], sk)
+
 
 func _flat(bg: Color, pad: int) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
@@ -342,13 +368,31 @@ func _icon_rect(id: String, px: float) -> TextureRect:
 	return t
 
 func _build_hud() -> void:
+	# HD-2D 皮肤：HUD 垫一张左上带朱红印条的米白纸条（缺图时退回直接描在画面上的文字）
+	var slip_tex: StyleBoxTexture = null
+	if main != null and String(main.render_mode) == "hd2d":
+		slip_tex = ZaodianTheme.skin_tex("hud_slip", [8, 8, 8, 8], [14, 8, 14, 8])
+	hud_slip = null
+	if slip_tex != null:
+		hud_slip = PanelContainer.new()
+		hud_slip.position = Vector2(22, 18)
+		hud_slip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		hud_slip.add_theme_stylebox_override("panel", slip_tex)
+		root.add_child(hud_slip)
 	hud = VBoxContainer.new()
-	hud.position = Vector2(32, 28)
-	hud.add_theme_constant_override("separation", 4)
+	hud.position = Vector2.ZERO if hud_slip != null else Vector2(32, 28)
+	hud.add_theme_constant_override("separation", 2 if hud_slip != null else 4)
 	hud.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(hud)
+	if hud_slip != null:
+		hud_slip.add_child(hud)
+	else:
+		root.add_child(hud)
 	hud_money = _label("", &"HudBig")
 	hud_day = _label("", &"HudSub")
+	if main != null and String(main.render_mode) == "hd2d" and hud_slip == null:
+		for lb in [hud_money, hud_day]:
+			lb.add_theme_constant_override("outline_size", 6)
+			lb.add_theme_color_override("font_outline_color", Color("#fff4df"))
 	hud.add_child(hud_money)
 	hud.add_child(hud_day)
 
@@ -1300,7 +1344,7 @@ func _refresh_level_select() -> void:
 		else:
 			st = "开张"
 		row["status"].text = st
-		var style: StyleBoxFlat = card_style
+		var style: StyleBox = card_style
 		if i == selected and not bool(it["locked"]):
 			style = level_sel_style
 		elif not real or bool(it["locked"]):
@@ -1624,6 +1668,8 @@ func refresh() -> void:
 	var show_ledger: bool = phase == main.Phase.PREP or phase == main.Phase.SERVICE
 	ledger.visible = show_ledger
 	hud.visible = show_ledger
+	if hud_slip != null:
+		hud_slip.visible = show_ledger
 	settle.visible = phase == main.Phase.SETTLE
 	level_select.visible = phase == main.Phase.LEVEL_SELECT
 	level_end.visible = phase == main.Phase.LEVEL_END
