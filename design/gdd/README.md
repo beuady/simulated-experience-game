@@ -11,7 +11,7 @@
 | [`game-concept.md`](./game-concept.md) | `current` | 概念基线 | 2026-12-13 | 游戏定位、核心幻想、四大设计支柱与视觉锚点「六点钟的光」。 |
 | [`zaodian-v2.2-packaging-addendum.md`](./zaodian-v2.2-packaging-addendum.md) | `current` | v2.2 | 2026-12-14 | 蒸笼打包区（不限格数、蒸好即移出）、队首扫描整单出餐、收摊浪费与回收口径。 |
 | [`zaodian-v3-levels-spec.md`](./zaodian-v3-levels-spec.md) | `current` | v3.0 | 2026-12-14 | 线性 6 关「老街这一月」闯关模式、30% 金钱结转 + 生料继承（封顶 10 蛋/10 肉）、3 印章评价与 M1/M2 拆期。 |
-| [`zaodian-v4-core-loop.md`](./zaodian-v4-core-loop.md) | `draft`（待确认） | v4.1 | 2027-01-02 | 核心循环重构：7 天单局、做餐参与（烤炉+铁板火候+备餐台）、固定售价+备料方案卡、城市打拼愿望清单取代房租、3 街坊预留承诺。 |
+| [`zaodian-v4-core-loop.md`](./zaodian-v4-core-loop.md) | `draft`（待确认） | v4.2 | 2027-01-02 | 核心循环重构：7 天单局、做餐参与（烤炉+铁板火候+备餐台）、固定售价+备料方案卡、城市打拼愿望清单取代房租、四条阻碍（街角竞争/现场压力/现金见底/愿望过期）、3 街坊预留承诺。 |
 
 ---
 
