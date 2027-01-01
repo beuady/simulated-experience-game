@@ -1,0 +1,121 @@
+name: Export Web
+
+# 手动触发：从指定 ref 导出 Godot Web（HTML5/WASM）静态包。
+# 产物：build/web/（index.html + .js + .wasm + .pck + .png），打 zip 上传 artifact。
+# 可选：若仓库配置了 CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID 两个 secret，
+# 导出成功后会用 wrangler 部署到 Cloudflare Pages（项目名见 inputs.cf_project，默认 earlybird）。
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: 要构建的分支或 tag
+        required: true
+        default: overseas/en
+        type: string
+      cf_project:
+        description: Cloudflare Pages 项目名（仅在已配置 CF secrets 时生效）
+        required: false
+        default: earlybird
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: export-web-${{ inputs.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: 4.7.2
+  GODOT_STATUS: stable
+
+jobs:
+  export-web:
+    name: Export Web (${{ inputs.ref }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout ${{ inputs.ref }}
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
+          fetch-depth: 1
+
+      - name: Check Web export preset
+        run: |
+          set -euo pipefail
+          grep -q '^platform="Web"' export_presets.cfg
+          grep -n 'name="Web"' export_presets.cfg
+
+      - name: Download Godot ${{ env.GODOT_VERSION }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 -o godot.zip \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-${GODOT_STATUS}/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64.zip"
+          unzip -q godot.zip
+          mv "Godot_v${GODOT_VERSION}-${GODOT_STATUS}_linux.x86_64" "${RUNNER_TEMP}/godot"
+          chmod +x "${RUNNER_TEMP}/godot"
+          "${RUNNER_TEMP}/godot" --version
+
+      - name: Install export templates
+        working-directory: ${{ runner.temp }}
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 --retry-delay 2 -o templates.tpz \
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}-${GODOT_STATUS}/Godot_v${GODOT_VERSION}-${GODOT_STATUS}_export_templates.tpz"
+          mkdir -p unpack
+          unzip -q templates.tpz -d unpack
+          dest="${HOME}/.local/share/godot/export_templates/${GODOT_VERSION}.${GODOT_STATUS}"
+          mkdir -p "${dest}"
+          cp -R unpack/templates/. "${dest}/"
+          ls "${dest}" | grep -E '^(web|version)' || true
+
+      - name: Import project
+        run: |
+          set -euo pipefail
+          "${RUNNER_TEMP}/godot" --headless --path . --import
+
+      - name: Export release
+        run: |
+          set -euo pipefail
+          mkdir -p build/web
+          "${RUNNER_TEMP}/godot" --headless --path . --export-release "Web" build/web/index.html
+          ls -lh build/web
+
+      - name: Report sizes vs Cloudflare limits
+        run: |
+          set -euo pipefail
+          echo "== build/web sizes =="
+          du -h build/web/* | sort -h
+          max_mb=$(find build/web -type f -printf '%s\n' | sort -n | tail -1 | awk '{printf "%.2f", $1/1048576}')
+          echo "largest file: ${max_mb} MiB (Cloudflare Pages / Workers static assets single-file limit: 25 MiB)"
+          if awk "BEGIN{exit !(${max_mb} > 25)}"; then
+            echo "::warning::存在超过 25 MiB 的单文件，直接放 Cloudflare Pages/Workers Static Assets 会被拒，需要 R2 或预压缩方案"
+          fi
+
+      - name: Package zip
+        run: |
+          set -euo pipefail
+          (cd build/web && zip -9 -r ../EarlyBreakfast-web.zip .)
+          ls -lh build/EarlyBreakfast-web.zip
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EarlyBreakfast-web
+          path: build/EarlyBreakfast-web.zip
+          if-no-files-found: error
+
+      - name: Deploy to Cloudflare Pages (optional, needs secrets)
+        if: ${{ env.CF_API_TOKEN != '' }}
+        env:
+          CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4 pages deploy build/web \
+            --project-name="${{ inputs.cf_project }}" \
+            --branch="${{ inputs.ref }}" \
+            --commit-dirty=true
