@@ -184,3 +184,6 @@ test-results/
 dist-single/
 .vitest/
 playwright-report/
+
+# Cloudflare wrangler 本地缓存
+.wrangler/
