@@ -1,0 +1,12 @@
+name = "earlybird"
+main = "deploy/cf/worker.js"
+compatibility_date = "2026-01-01"
+workers_dev = true
+
+# 静态资源目录由 CI 的 Web 导出产物生成（tools/build_web_cf.mjs）：
+# 原始 index.wasm 约 38 MiB 超过 CF 25 MiB 单文件上限，构建时 brotli 压缩后
+# 以同名 index.wasm 存放（约 9 MiB），由 deploy/cf/worker.js 补 Content-Encoding: br 响应头。
+[assets]
+directory = "build/web-cf"
+binding = "ASSETS"
+run_worker_first = ["/index.wasm"]

@@ -1,9 +1,12 @@
 name: Export Web
 
-# 手动触发：从指定 ref 导出 Godot Web（HTML5/WASM）静态包。
-# 产物：build/web/（index.html + .js + .wasm + .pck + .png），打 zip 上传 artifact。
-# 可选：若仓库配置了 CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID 两个 secret，
-# 导出成功后会用 wrangler 部署到 Cloudflare Pages（项目名见 inputs.cf_project，默认 earlybird）。
+# 手动触发（或推 web-* tag）：从指定 ref 导出 Godot Web（HTML5/WASM）静态包。
+# 产物：
+#   - EarlyBreakfast-web：原始导出 zip（index.wasm 未压缩约 38 MiB）
+#   - EarlyBreakfast-web-cf：Cloudflare Workers Static Assets 可部署目录的 zip
+#     （tools/build_web_cf.mjs 把 index.wasm brotli 压到约 6.6 MiB，worker 补 Content-Encoding: br）
+# 可选：仓库配置了 CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID 两个 secret 时，
+# 导出后直接 `wrangler deploy`（wrangler.toml：worker=deploy/cf/worker.js + assets=build/web-cf）。
 on:
   workflow_dispatch:
     inputs:
@@ -11,11 +14,6 @@ on:
         description: 要构建的分支或 tag
         required: true
         default: overseas/en
-        type: string
-      cf_project:
-        description: Cloudflare Pages 项目名（仅在已配置 CF secrets 时生效）
-        required: false
-        default: earlybird
         type: string
   # 允许推送 web-* 临时 tag 触发构建（默认分支 main 上没有本工作流时 workflow_dispatch 不可用）
   push:
@@ -39,7 +37,6 @@ jobs:
     timeout-minutes: 30
     env:
       BUILD_REF: ${{ inputs.ref || github.ref }}
-      CF_PROJECT: ${{ inputs.cf_project || 'earlybird' }}
 
     steps:
       - name: Checkout
@@ -96,32 +93,43 @@ jobs:
           echo "== build/web sizes =="
           du -h build/web/* | sort -h
           max_mb=$(find build/web -type f -printf '%s\n' | sort -n | tail -1 | awk '{printf "%.2f", $1/1048576}')
-          echo "largest file: ${max_mb} MiB (Cloudflare Pages / Workers static assets single-file limit: 25 MiB)"
+          echo "largest file: ${max_mb} MiB (Cloudflare Workers Static Assets single-file limit: 25 MiB)"
           if awk "BEGIN{exit !(${max_mb} > 25)}"; then
-            echo "::warning::存在超过 25 MiB 的单文件，直接放 Cloudflare Pages/Workers Static Assets 会被拒，需要 R2 或预压缩方案"
+            echo "::warning::存在超过 25 MiB 的单文件，Workers Static Assets 会拒绝，需要 brotli 预压缩或 R2 方案"
           fi
 
-      - name: Package zip
+      - name: Package zip (raw export)
         run: |
           set -euo pipefail
           (cd build/web && zip -9 -r ../EarlyBreakfast-web.zip .)
           ls -lh build/EarlyBreakfast-web.zip
 
-      - name: Upload artifact
+      - name: Upload raw artifact
         uses: actions/upload-artifact@v4
         with:
           name: EarlyBreakfast-web
           path: build/EarlyBreakfast-web.zip
           if-no-files-found: error
 
-      - name: Deploy to Cloudflare Pages (optional, needs secrets)
+      - name: Build Cloudflare assets (brotli-compress wasm)
+        run: |
+          set -euo pipefail
+          node tools/build_web_cf.mjs build/web build/web-cf
+          (cd build/web-cf && zip -9 -r ../EarlyBreakfast-web-cf.zip .)
+          ls -lh build/EarlyBreakfast-web-cf.zip
+
+      - name: Upload Cloudflare-ready artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: EarlyBreakfast-web-cf
+          path: build/EarlyBreakfast-web-cf.zip
+          if-no-files-found: error
+
+      - name: Deploy to Cloudflare Workers (optional, needs secrets)
         if: ${{ env.CF_API_TOKEN != '' }}
         env:
           CF_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           set -euo pipefail
-          npx --yes wrangler@4 pages deploy build/web \
-            --project-name="${CF_PROJECT}" \
-            --branch="main" \
-            --commit-dirty=true
+          npx --yes wrangler@4 deploy
